@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from typing import ClassVar
+from unittest.mock import Mock
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -17,8 +18,14 @@ def test_windows_insertion_uses_direct_target_then_keyboard_fallback(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     backend = windows_backend.WindowsPopupBackend(qapp)
+    guard = Mock()
+    backend._insertion_guard = guard
+    monkeypatch.setattr(
+        windows_backend.QGuiApplication, "focusWindow",
+        lambda: Mock(winId=lambda: 300),
+    )
     assert not backend.capabilities.reposition_after_show
-    assert not backend.activation_requires_retry(PopupHotkeyActivation())
+    assert backend.activation_requires_retry(PopupHotkeyActivation())
     focus_transfers: list[str] = []
     keyboard_calls: list[tuple[int, str]] = []
     target = windows_backend.WindowsPopupTarget(100, 200)
@@ -36,8 +43,9 @@ def test_windows_insertion_uses_direct_target_then_keyboard_fallback(
         windows_backend, "insert_text_into_native_edit", lambda handle, text: False
     )
 
-    def insert_keyboard(handle: int, text: str) -> bool:
+    def insert_keyboard(handle: int, text: str, *, after_focus_transfer) -> bool:
         keyboard_calls.append((handle, text))
+        assert after_focus_transfer()
         return True
 
     monkeypatch.setattr(windows_backend, "insert_unicode_text", insert_keyboard)
@@ -47,6 +55,8 @@ def test_windows_insertion_uses_direct_target_then_keyboard_fallback(
     assert result.inserted and result.focus_transferred
     assert keyboard_calls == [(100, "(o_o)")]
     assert focus_transfers == ["focus"]
+    guard.start.assert_called_once_with(100, 300)
+    guard.keep_popup_on_top.assert_called_once_with()
 
     assert not backend.insert_text(
         object(), "ignored", before_focus_transfer=lambda: focus_transfers.append("bad")
@@ -57,6 +67,26 @@ def test_windows_insertion_uses_direct_target_then_keyboard_fallback(
     assert backend.target_still_active(target)
     monkeypatch.setattr(windows_backend, "get_foreground_window_handle", lambda: 999)
     assert not backend.target_still_active(target)
+
+
+def test_windows_does_not_transfer_focus_without_keyboard_guard(qapp, monkeypatch):
+    backend = windows_backend.WindowsPopupBackend(qapp)
+    backend._insertion_guard = Mock(start=Mock(return_value=False))
+    monkeypatch.setattr(
+        windows_backend.QGuiApplication, "focusWindow",
+        lambda: Mock(winId=lambda: 300),
+    )
+    monkeypatch.setattr(windows_backend, "insert_text_into_native_edit", lambda *args: False)
+    insert = Mock()
+    monkeypatch.setattr(windows_backend, "insert_unicode_text", insert)
+    before_transfer = Mock()
+    result = backend.insert_text(
+        windows_backend.WindowsPopupTarget(100, 200), "(^_^)",
+        before_focus_transfer=before_transfer,
+    )
+    assert not result.inserted and not result.focus_transferred
+    before_transfer.assert_not_called()
+    insert.assert_not_called()
 
 
 def test_windows_failed_hotkey_change_restores_previous_registration(

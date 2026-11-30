@@ -1,5 +1,6 @@
 import ctypes
 import sys
+from collections.abc import Callable
 from typing import Any
 
 # SendInput constants.
@@ -7,6 +8,7 @@ INPUT_KEYBOARD = 1
 
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
+INPUT_EXTRA_INFO = 0x4B414F4B  # Identify Kaokey's events to the insertion guard.
 
 EM_GETSEL = 0x00B0
 EM_REPLACESEL = 0x00C2
@@ -232,6 +234,8 @@ def get_foreground_window_handle() -> int | None:
 def insert_unicode_text(
     window_handle: int,
     text: str,
+    *,
+    after_focus_transfer: Callable[[], bool] | None = None,
 ) -> bool:
     """Insert text into a previously active Windows window.
 
@@ -259,6 +263,9 @@ def insert_unicode_text(
     foreground = user32.GetForegroundWindow()
 
     if not foreground or int(foreground) != window_handle:
+        return False
+
+    if after_focus_transfer is not None and not after_focus_transfer():
         return False
 
     inputs = build_unicode_inputs(text)
@@ -338,7 +345,7 @@ def _keyboard_input(
         wScan=code_unit,
         dwFlags=flags,
         time=0,
-        dwExtraInfo=0,
+        dwExtraInfo=INPUT_EXTRA_INFO,
     )
 
     return Input(

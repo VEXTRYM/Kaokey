@@ -7,7 +7,7 @@ from PySide6.QtCore import (
     QObject,
     QTimer,
 )
-from PySide6.QtGui import QScreen
+from PySide6.QtGui import QGuiApplication, QScreen
 
 from kaokey.platforms.popup_backend import (
     PopupCapabilities,
@@ -38,6 +38,8 @@ from kaokey.platforms.windows.insertion import (
     insert_text_into_native_edit,
     insert_unicode_text,
 )
+from kaokey.platforms.windows.insertion_guard import WindowsInsertionGuard
+from kaokey.platforms.windows.window_activation import activate_popup_window
 
 
 @dataclass(frozen=True)
@@ -60,6 +62,8 @@ class WindowsPopupBackend(QObject):
 
         self.app = app
         self._hotkey: WindowsGlobalHotkey | None = None
+        self._insertion_guard = WindowsInsertionGuard(self)
+        app.aboutToQuit.connect(self._insertion_guard.stop)
 
     @property
     def capabilities(
@@ -218,6 +222,7 @@ class WindowsPopupBackend(QObject):
     def clear_hotkey(
         self,
     ) -> None:
+        self._insertion_guard.stop()
         hotkey = self._hotkey
 
         if hotkey is None:
@@ -252,16 +257,17 @@ class WindowsPopupBackend(QObject):
         activation: PopupHotkeyActivation,
     ) -> bool:
         del activation
-        return False
+        # Run native activation after show(), then once more after Qt has
+        # mapped the tool window. Suppress auto-close during that handoff.
+        return True
 
     def request_popup_activation(
         self,
         window_id: int,
         activation: PopupHotkeyActivation,
     ) -> bool:
-        del window_id, activation
-
-        return False
+        del activation
+        return activate_popup_window(window_id)
 
     def insert_text(
         self,
@@ -290,12 +296,22 @@ class WindowsPopupBackend(QObject):
         if target.window_handle is None:
             return PopupInsertionResult(inserted=False)
 
-        before_focus_transfer()
+        popup = QGuiApplication.focusWindow()
+        if popup is None or not self._insertion_guard.start(
+            target.window_handle, int(popup.winId()),
+        ):
+            return PopupInsertionResult(inserted=False)
 
-        inserted = insert_unicode_text(
-            target.window_handle,
-            text,
-        )
+        try:
+            before_focus_transfer()
+            inserted = insert_unicode_text(
+                target.window_handle,
+                text,
+                after_focus_transfer=self._insertion_guard.keep_popup_on_top,
+            )
+        except Exception:
+            self._insertion_guard.stop()
+            raise
 
         return PopupInsertionResult(
             inserted=inserted,
