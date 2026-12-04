@@ -31,7 +31,7 @@ def install() -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     template = (root / "packaging/linux" / f"{APPLICATION_ID}.desktop").read_text()
     command = f"{quote_exec_token(str(interpreter))} -m kaokey.main"
-    destination.write_text(template.replace("Exec=kaokey\n", f"Exec={command}\n"))
+    destination.write_text(template.replace("Exec=kaokey %u\n", f"Exec={command} %u\n"))
     return destination
 
 

@@ -15,6 +15,7 @@ from kaokey.ui.styling.widget_styles import (
     style_lists_list_layout,
     style_lists_row_layout,
     style_lists_scroll,
+    style_popup_layout,
 )
 
 
@@ -29,18 +30,21 @@ class ListsTab(QWidget):
 
     export_list_requested = Signal(str)
 
-    import_list_requested = Signal()
-
     def __init__(
         self,
         list_names: list[str],
         active_name: str,
         parent: QWidget | None = None,
+        *,
+        share_mode: bool = False,
+        share_label: str = "Import",
     ) -> None:
         super().__init__(parent)
 
         self.list_names = list_names
         self.active_name = active_name
+        self.share_mode = share_mode
+        self.share_label = share_label
 
         # =========================
         # Main layout
@@ -48,47 +52,10 @@ class ListsTab(QWidget):
 
         layout = QVBoxLayout(self)
 
-        # =========================
-        # Create list
-        # =========================
-
-        create_layout = QHBoxLayout()
-
-        self.new_list_input = QLineEdit()
-
-        self.new_list_input.setPlaceholderText("New list name")
-
-        self.create_list_button = QPushButton("Create")
-
-        create_layout.addWidget(self.new_list_input)
-
-        create_layout.addWidget(self.create_list_button)
-
-        layout.addLayout(create_layout)
-
-        # =========================
-        # Import / Export
-        # =========================
-
-        file_actions_layout = QHBoxLayout()
-
-        self.export_list_button = QPushButton("Export current")
-
-        self.import_list_button = QPushButton("Import list...")
-
-        file_actions_layout.addWidget(self.export_list_button)
-
-        file_actions_layout.addWidget(self.import_list_button)
-
-        layout.addLayout(file_actions_layout)
-
-        # =========================
-        # Lists label
-        # =========================
-
-        lists_label = QLabel("Lists")
-
-        layout.addWidget(lists_label)
+        if share_mode:
+            style_popup_layout(layout)
+        else:
+            self._add_management_controls(layout)
 
         # =========================
         # Lists
@@ -108,6 +75,35 @@ class ListsTab(QWidget):
 
         layout.addWidget(self.list_scroll_area)
 
+        self.fill_list()
+
+    def _add_management_controls(self, layout: QVBoxLayout) -> None:
+        # =========================
+        # Create list
+        # =========================
+
+        create_layout = QHBoxLayout()
+
+        self.new_list_input = QLineEdit()
+
+        self.new_list_input.setPlaceholderText("New list name")
+
+        self.create_list_button = QPushButton("Create")
+
+        create_layout.addWidget(self.new_list_input)
+
+        create_layout.addWidget(self.create_list_button)
+
+        layout.addLayout(create_layout)
+
+        # =========================
+        # Lists label
+        # =========================
+
+        lists_label = QLabel("Lists")
+
+        layout.addWidget(lists_label)
+
         # =========================
         # Signals
         # =========================
@@ -115,16 +111,6 @@ class ListsTab(QWidget):
         self.create_list_button.clicked.connect(self.request_create_list)
 
         self.new_list_input.returnPressed.connect(self.request_create_list)
-
-        self.export_list_button.clicked.connect(self.request_export_list)
-
-        self.import_list_button.clicked.connect(self.import_list_requested.emit)
-
-        # =========================
-        # Initial UI
-        # =========================
-
-        self.fill_list()
 
     # =============================
     # Public methods
@@ -187,6 +173,16 @@ class ListsTab(QWidget):
                 lambda checked=False, item=name: self.request_use_list(item)
             )
 
+            row_layout.addWidget(select_button, 1)
+            if self.share_mode:
+                share_button = QPushButton(self.share_label)
+                share_button.clicked.connect(
+                    lambda checked=False, item=name: self.export_list_requested.emit(item)
+                )
+                row_layout.addWidget(share_button)
+                self.list_layout.addWidget(row_widget)
+                continue
+
             # =====================
             # Edit
             # =====================
@@ -215,11 +211,6 @@ class ListsTab(QWidget):
             # Assemble
             # =====================
 
-            row_layout.addWidget(
-                select_button,
-                1,
-            )
-
             row_layout.addWidget(edit_button)
 
             row_layout.addWidget(delete_button)
@@ -234,7 +225,7 @@ class ListsTab(QWidget):
         self,
         name: str,
     ) -> None:
-        if name == self.active_name:
+        if name == self.active_name and not self.share_mode:
             return
 
         self.use_list_requested.emit(name)
@@ -248,11 +239,3 @@ class ListsTab(QWidget):
             return
 
         self.create_list_requested.emit(name)
-
-    def request_export_list(
-        self,
-    ) -> None:
-        if not self.active_name:
-            return
-
-        self.export_list_requested.emit(self.active_name)

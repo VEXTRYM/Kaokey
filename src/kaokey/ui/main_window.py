@@ -3,6 +3,7 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
+    QMessageBox,
     QTabWidget,
 )
 
@@ -11,11 +12,13 @@ from kaokey.config.constants import WINDOW_TITLE
 from kaokey.config.i18n import TranslationManager
 from kaokey.config.settings import SettingsManager
 from kaokey.core.constructor_symbols import load_constructor_symbols
+from kaokey.platforms.share_protocol import community_origin
 from kaokey.ui.controllers.status_hints import StatusHintsController
 from kaokey.ui.coordinators.library_coordinator import LibraryCoordinator
 from kaokey.ui.coordinators.lists_coordinator import ListsCoordinator
 from kaokey.ui.coordinators.popup_coordinator import PopupCoordinator
 from kaokey.ui.coordinators.settings_coordinator import SettingsCoordinator
+from kaokey.ui.desktop_share_dialog import DesktopShareDialog
 from kaokey.ui.popup.popup_window import PopupWindow
 from kaokey.ui.styling.style_constants import STATUS_BAR_DURATION
 from kaokey.ui.tabs.about_tab import AboutTab
@@ -24,6 +27,7 @@ from kaokey.ui.tabs.edit_tab import EditTab
 from kaokey.ui.tabs.kaomoji_tab import KaomojiTab
 from kaokey.ui.tabs.lists_tab import ListsTab
 from kaokey.ui.tabs.text_ench_tab import TextEnchTab
+from kaokey.ui.tabs.transfer_tab import TransferTab
 from kaokey.ui.tray import TrayController
 from kaokey.ui.widgets.unicode_status_bar import UnicodeStatusBar
 
@@ -76,6 +80,7 @@ class MainWindow(QMainWindow):
         self.constructor_tab = ConstructorTab(load_constructor_symbols())
         self.text_ench_tab = TextEnchTab()
         self.about_tab = AboutTab()
+        self.transfer_tab = TransferTab()
 
         self.popup_window = PopupWindow(
             self.state.main_tags,
@@ -124,6 +129,7 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self.constructor_tab, "")
         self.tabs.addTab(self.text_ench_tab, "")
         self.tabs.addTab(self.settings_tab, "")
+        self.tabs.addTab(self.transfer_tab, "")
         self.tabs.addTab(self.about_tab, "")
 
         self.setCentralWidget(self.tabs)
@@ -160,6 +166,19 @@ class MainWindow(QMainWindow):
             self.library_coordinator.refresh_active_list_views
         )
         self.text_ench_tab.copy_requested.connect(self.copy_enhanced_text)
+        self.transfer_tab.share_button.clicked.connect(
+            lambda: self.open_export_dialog(to_website=True)
+        )
+        self.transfer_tab.save_button.clicked.connect(lambda: self.open_export_dialog())
+        self.transfer_tab.import_button.clicked.connect(self.lists_coordinator.import_list)
+
+    def open_export_dialog(self, *, to_website: bool = False) -> None:
+        try:
+            website = community_origin() if to_website else None
+        except ValueError:
+            QMessageBox.warning(self, WINDOW_TITLE, self.tr("Invalid Kaokey website address."))
+            return
+        DesktopShareDialog(self.state.data, website=website).exec()
 
     def retranslate_ui(
         self,
@@ -193,10 +212,13 @@ class MainWindow(QMainWindow):
             self.tr("About"),
         )
 
+        self.tabs.setTabText(self.tabs.indexOf(self.transfer_tab), self.tr("Transfer"))
+
         self.kaomoji_tab.retranslate_ui()
         self.text_ench_tab.retranslate_ui()
         self.settings_tab.retranslate_ui()
         self.about_tab.retranslate_ui()
+        self.transfer_tab.retranslate_ui()
 
         if self.tray_controller is not None:
             self.tray_controller.retranslate_ui()

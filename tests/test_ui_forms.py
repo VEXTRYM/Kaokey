@@ -147,10 +147,8 @@ def test_lists_tab_emits_only_requested_changes(qapp: QApplication) -> None:
     tab = ListsTab(["Default", "Work"], "Default")
     created: list[str] = []
     selected: list[str] = []
-    exported: list[str] = []
     tab.create_list_requested.connect(created.append)
     tab.use_list_requested.connect(selected.append)
-    tab.export_list_requested.connect(exported.append)
 
     tab.create_list_button.click()
     assert created == []
@@ -167,6 +165,4 @@ def test_lists_tab_emits_only_requested_changes(qapp: QApplication) -> None:
     first.findChildren(QPushButton)[0].click()
     second.findChildren(QPushButton)[0].click()
     assert selected == ["Work"]
-    tab.export_list_button.click()
-    assert exported == ["Default"]
     tab.deleteLater()

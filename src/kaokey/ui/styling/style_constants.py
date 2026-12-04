@@ -1,7 +1,7 @@
 # =============================
 # Window
 # =============================
-WINDOW_WIDTH = 500
+WINDOW_WIDTH = 600
 WINDOW_HEIGHT = 350
 
 WINDOW_MIN_WIDTH = 400

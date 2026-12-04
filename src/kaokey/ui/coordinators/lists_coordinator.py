@@ -18,7 +18,6 @@ from kaokey.config.constants import (
 )
 from kaokey.core.models import KaomojiList
 from kaokey.persistence.list_io import (
-    export_kaomoji_list,
     import_kaomoji_list,
 )
 from kaokey.ui.styling.style_constants import STATUS_BAR_DURATION
@@ -53,8 +52,6 @@ class ListsCoordinator(QObject):
         self.lists_tab.create_list_requested.connect(self.create_list)
         self.lists_tab.rename_list_requested.connect(self.rename_list)
         self.lists_tab.delete_list_requested.connect(self.delete_list)
-        self.lists_tab.export_list_requested.connect(self.export_list)
-        self.lists_tab.import_list_requested.connect(self.import_list)
 
         self.settings_tab.import_default_list_requested.connect(
             self.import_default_list
@@ -193,47 +190,6 @@ class ListsCoordinator(QObject):
 
         self.status_bar.showMessage(
             f"List deleted: {name}",
-            STATUS_BAR_DURATION,
-        )
-
-    def export_list(
-        self,
-        name: str,
-    ) -> None:
-        kaomoji_list = self.state.find_list(name)
-
-        if kaomoji_list is None:
-            self.status_bar.showMessage(
-                f"List does not exist: {name}",
-                STATUS_BAR_DURATION,
-            )
-            return
-
-        file_path, _ = QFileDialog.getSaveFileName(
-            self.dialog_parent,
-            "Export Kaokey list",
-            "",
-            LIST_FILE_FILTER,
-        )
-
-        if not file_path:
-            return
-
-        try:
-            saved_path = export_kaomoji_list(
-                file_path,
-                kaomoji_list,
-            )
-        except ValueError as error:
-            QMessageBox.warning(
-                self.dialog_parent,
-                "Export failed",
-                str(error),
-            )
-            return
-
-        self.status_bar.showMessage(
-            f"List exported: {saved_path.name}",
             STATUS_BAR_DURATION,
         )
 

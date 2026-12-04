@@ -110,10 +110,12 @@ def validate_library_data(
     return cast(KaokeyData, raw_data)
 
 
-def load_data() -> KaokeyData:
-    ensure_user_data_file()
+def load_data(*, read_only: bool = False) -> KaokeyData:
+    if not read_only:
+        ensure_user_data_file()
+    path = DATA_PATH if DATA_PATH.exists() else DEFAULT_DATA_PATH
 
-    with DATA_PATH.open(encoding="utf-8") as file:
+    with path.open(encoding="utf-8") as file:
         raw_data = json.load(file)
 
     data = validate_library_data(raw_data)
@@ -146,7 +148,7 @@ def load_data() -> KaokeyData:
 
         changed = True
 
-    if changed:
+    if changed and not read_only:
         save_data(data)
 
     return data
