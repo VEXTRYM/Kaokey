@@ -57,6 +57,7 @@ from kaokey.ui.styling.style_constants import (
     SETTINGS_SECTION_SPACING,
 )
 from kaokey.ui.styling.unicode_fonts import (
+    font_for_editable_text,
     font_for_text,
     font_with_unicode_fallbacks,
 )
@@ -72,7 +73,10 @@ def style_unicode_text(
 ) -> None:
     base_font = widget.font()
 
-    if text is None:
+    if text is None and isinstance(widget, QPlainTextEdit):
+        font = font_for_editable_text(base_font, widget.toPlainText())
+
+    elif text is None:
         font = font_with_unicode_fallbacks(base_font)
 
     else:
@@ -86,7 +90,7 @@ def style_unicode_text(
     if text is None and isinstance(widget, QPlainTextEdit):
         widget.textChanged.connect(
             lambda: widget.setFont(
-                font_for_text(base_font, widget.toPlainText())
+                font_for_editable_text(base_font, widget.toPlainText())
             )
         )
 

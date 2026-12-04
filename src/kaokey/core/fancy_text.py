@@ -1,6 +1,5 @@
 """Copyable Unicode text styles generated without an external service."""
 
-import re
 import string
 from dataclasses import dataclass
 from functools import cache
@@ -48,7 +47,6 @@ _DIGIT_NAMES = (
 )
 
 _SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘꞯʀꜱᴛᴜᴠᴡxʏᴢ"
-_ASCII_ALNUM = frozenset(string.ascii_letters + string.digits)
 
 
 @cache
@@ -111,24 +109,8 @@ def _small_caps_translation() -> dict[int, str]:
     return replacements
 
 
-def _mark_ascii(text: str, mark: str) -> str:
-    return "".join(
-        character + mark if character in _ASCII_ALNUM
-        else character
-        for character in text
-    )
-
-
-def _space_words(text: str) -> str:
-    return re.sub(
-        r"[A-Za-z0-9]+",
-        lambda match: " ".join(match.group()),
-        text,
-    )
-
-
 def generate_fancy_text(text: str) -> list[FancyTextVariant]:
-    """Return distinct styled versions while preserving unsupported characters."""
+    """Replace characters with Unicode alternatives; preserve unmapped characters."""
     if not text.strip():
         return []
 
@@ -140,14 +122,6 @@ def generate_fancy_text(text: str) -> list[FancyTextVariant]:
         FancyTextVariant("Circled", text.translate(_circled_translation())),
         FancyTextVariant("Fullwidth", text.translate(_fullwidth_translation())),
         FancyTextVariant("Small caps", text.translate(_small_caps_translation())),
-        FancyTextVariant("Underlined", _mark_ascii(text, "\u0332")),
-        FancyTextVariant("Strikethrough", _mark_ascii(text, "\u0336")),
-        FancyTextVariant("Spaced", _space_words(text)),
-        FancyTextVariant("Sparkles", f"✨ {text} ✨"),
-        FancyTextVariant("Hearts", f"♡ {text} ♡"),
-        FancyTextVariant("Stars", f"⋆｡°✩ {text} ✩°｡⋆"),
-        FancyTextVariant("Brackets", f"『{text}』"),
-        FancyTextVariant("Ornate", f"꧁ {text} ꧂"),
     ))
 
     seen = {text}

@@ -11,7 +11,8 @@ from kaokey.config.app_paths import resource_root
 _LOG = logging.getLogger(__name__)
 
 # Register all bundled faces, but put only relevant faces in each widget's
-# fallback list. A 160-family QFont makes Qt probe every face for each script.
+# fallback list for static text. Editable text needs the complete list before
+# Qt lays out newly inserted characters, ahead of the textChanged signal.
 PRIMARY_FONT_FILES = (
     "NotoSans-Regular.ttf",
     "NotoSansSymbols2-Regular.ttf",
@@ -58,6 +59,7 @@ SCRIPT_FONT_RANGES = (
     (0xAC00, 0xD7AF, "NotoSansCJK-Regular.ttc"),
     (0x11700, 0x1174F, "NotoSerifAhom-Regular.ttf"),
     (0x1D100, 0x1D1FF, "NotoMusic-Regular.ttf"),
+    (0x1D400, 0x1D7FF, "NotoSansMath-Regular.ttf"),
     (0x1E100, 0x1E14F, "NotoSerifNyiakengPuachueHmong-Regular.ttf"),
 )
 
@@ -132,7 +134,9 @@ def font_for_text(base_font: QFont, text: str) -> QFont:
     for family in candidates:
         candidate = _single_family_font(base_font, family)
         if _font_contains_text(candidate, text):
-            return candidate
+            return font_with_unicode_fallbacks(
+                base_font, extra_families=(family,)
+            )
 
     extra_families: list[str] = []
     for character in dict.fromkeys(text):
@@ -147,6 +151,20 @@ def font_for_text(base_font: QFont, text: str) -> QFont:
     return font_with_unicode_fallbacks(
         base_font, preferred_file, tuple(_unique_families(extra_families))
     )
+
+
+def font_for_editable_text(base_font: QFont, text: str) -> QFont:
+    """Keep shipped fonts ready for characters inserted before textChanged."""
+    font = font_for_text(base_font, text)
+    bundled, _ = bundled_font_families()
+    bundled_set = set(bundled)
+    selected = font.families()
+    font.setFamilies(_unique_families(
+        [family for family in selected if family in bundled_set]
+        + list(bundled)
+        + [family for family in selected if family not in bundled_set]
+    ))
+    return font
 
 
 def _bundled_family_for_character(codepoint: int) -> str | None:

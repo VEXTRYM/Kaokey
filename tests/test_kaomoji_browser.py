@@ -26,10 +26,10 @@ def test_browser_groups_favorites_and_main_tags_in_display_order(
     sections = browser.group_kaomoji(items)
     assert [(kind, tag, [item["name"] for item in group]) for kind, tag, group in sections] == [
         ("favorites", None, ["Earlier", "Later"]),
-        ("tag", "cute", ["Cute"]),
+        ("tag", "cute", ["Later", "Cute"]),
         ("tag", "happy", ["Two tags"]),
         ("tag", "night", ["Other"]),
-        ("untagged", None, ["Bare"]),
+        ("untagged", None, ["Earlier", "Bare"]),
     ]
     browser.deleteLater()
 
@@ -48,7 +48,7 @@ def test_browser_search_reuses_kaomoji_buttons(qapp: QApplication) -> None:
     browser.refresh_timer.stop()
     browser.apply_filters()
     assert len(browser.kaomoji_buttons) == 1
-    assert browser.kaomoji_button_cache[id(items[1])] is original[id(items[1])]
+    assert browser.kaomoji_button_cache[(id(items[1]), False)] is original[(id(items[1]), False)]
 
     browser.search_input.clear()
     browser.refresh_timer.stop()
@@ -81,8 +81,8 @@ def test_browser_updates_search_index_and_rebuilds_once_for_list_switch(
     browser.set_data(["fresh"], [new])
     assert browser.rebuilds == initial_rebuilds + 1
     assert not browser.refresh_timer.isActive()
-    assert id(old) not in browser.kaomoji_button_cache
-    assert id(new) in browser.kaomoji_button_cache
+    assert (id(old), False) not in browser.kaomoji_button_cache
+    assert (id(new), False) in browser.kaomoji_button_cache
 
     browser.search_input.setText("fresh")
     browser.refresh_timer.stop()
@@ -115,14 +115,14 @@ def test_browser_styles_buttons_only_when_content_or_favorite_changes(
 
     item["favorite"] = True
     browser.apply_filters()
-    assert styled == [True]
+    assert styled == [True, True]
     browser.apply_filters()
-    assert styled == [True]
+    assert styled == [True, True]
 
     item["text"] = "(changed)"
     browser.set_kaomoji([item])
-    assert styled == [True, True]
-    assert browser.kaomoji_button_cache[id(item)].text() == "(changed)"
+    assert styled == [True, True, True, True]
+    assert browser.kaomoji_button_cache[(id(item), False)].text() == "(changed)"
     browser.deleteLater()
 
 
@@ -147,5 +147,57 @@ def test_browser_flushes_pending_search_before_keyboard_selection(
     )
     assert not browser.refresh_timer.isActive()
     assert len(browser.kaomoji_buttons) == 1
-    assert browser.kaomoji_buttons[0] is browser.kaomoji_button_cache[id(items[1])]
+    assert browser.kaomoji_buttons[0] is browser.kaomoji_button_cache[(id(items[1]), False)]
+    browser.deleteLater()
+
+
+def test_favorite_keeps_regular_button_and_shares_item_actions(
+    qapp: QApplication,
+) -> None:
+    del qapp
+    item: Kaomoji = {"name": "One", "text": "(one)", "tags": ["cute"]}
+    browser = KaomojiBrowser(["cute"], [item])
+    regular = browser.kaomoji_buttons[0]
+
+    item["favorite"] = True
+    browser.apply_filters()
+    favorite, original = browser.kaomoji_buttons
+    assert original is regular
+    assert favorite is not original
+    assert [buttons for _, buttons in browser.kaomoji_sections] == [
+        [favorite], [regular],
+    ]
+    assert browser.kaomoji_grid.indexOf(favorite) >= 0
+    assert browser.kaomoji_grid.indexOf(regular) >= 0
+
+    copied: list[Kaomoji] = []
+    toggled: list[Kaomoji] = []
+    browser.copy_requested.connect(copied.append)
+    browser.favorite_toggle_requested.connect(toggled.append)
+    for button in (favorite, regular):
+        button.click()
+        button.right_clicked.emit()
+    assert len(copied) == len(toggled) == 2
+    assert all(value is item for value in copied + toggled)
+
+    browser.search_input.setText("one")
+    browser.apply_filters()
+    assert browser.kaomoji_buttons == [regular]
+    assert favorite.isHidden()
+    browser.search_input.clear()
+    browser.apply_filters()
+    assert browser.kaomoji_buttons == [favorite, regular]
+
+    item["favorite"] = False
+    browser.apply_filters()
+    assert browser.kaomoji_buttons == [regular]
+    assert (id(item), True) not in browser.kaomoji_button_cache
+    assert not browser._button_favorite_state[(id(item), False)]
+
+    item["favorite"] = True
+    browser.apply_filters()
+    browser.set_kaomoji([])
+    assert browser.kaomoji_buttons == []
+    assert browser.kaomoji_button_cache == {}
+    assert browser._button_favorite_state == {}
     browser.deleteLater()

@@ -74,3 +74,19 @@ def test_missing_bundled_fonts_fall_back_to_system(
     font = unicode_fonts.font_for_text(QFont("Arial"), "ᗝ")
     assert font.families()[0] == "Arial"
     assert "Segoe UI Symbol" in font.families()
+
+
+def test_editable_text_keeps_bundled_fallbacks_ready_before_next_insert(
+    qapp: QApplication,
+) -> None:
+    del qapp
+    editor = QPlainTextEdit()
+    editor.setFont(QFont("Arial"))
+    style_unicode_text(editor)
+    bundled, _ = unicode_fonts.bundled_font_families()
+    for text in ("", "Hello", "ᗝ A𐤀 😀 中 ꧁", "𝐀𝒷 123", "Привет"):
+        families = editor.font().families()
+        assert set(bundled).issubset(families)
+        assert all(families.index(family) < families.index("Arial") for family in bundled)
+        editor.setPlainText(text)
+    editor.deleteLater()

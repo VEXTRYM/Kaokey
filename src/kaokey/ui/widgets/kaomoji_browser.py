@@ -90,8 +90,8 @@ class KaomojiBrowser(QWidget):
 
         self.kaomoji_rows: list[list[KaomojiButton]] = []
 
-        self.kaomoji_button_cache: dict[int, KaomojiButton] = {}
-        self._button_favorite_state: dict[int, bool] = {}
+        self.kaomoji_button_cache: dict[tuple[int, bool], KaomojiButton] = {}
+        self._button_favorite_state: dict[tuple[int, bool], bool] = {}
 
         self.all_button: QPushButton | None = None
 
@@ -1236,19 +1236,18 @@ class KaomojiBrowser(QWidget):
         # Visible items
         # =============================
 
-        kaomoji_items = [
-            kaomoji
-            for (
-                _section_type,
-                _tag,
-                items,
-            ) in sections
+        # Each favorite has its own button as well as its regular button.
+        visible_keys = {
+            (id(kaomoji), section_type == "favorites")
+            for section_type, _tag, items in sections
             for kaomoji in items
-        ]
-
-        visible_ids = {id(kaomoji) for kaomoji in kaomoji_items}
-
-        active_ids = {id(kaomoji) for kaomoji in self.kaomoji}
+        }
+        active_keys = {(id(kaomoji), False) for kaomoji in self.kaomoji}
+        active_keys.update(
+            (id(kaomoji), True)
+            for kaomoji in self.kaomoji
+            if kaomoji.get("favorite", False)
+        )
 
         # =============================
         # Remove previous sections
@@ -1274,7 +1273,7 @@ class KaomojiBrowser(QWidget):
         # =============================
 
         for key in list(self.kaomoji_button_cache):
-            if key in active_ids:
+            if key in active_keys:
                 continue
 
             button = self.kaomoji_button_cache.pop(key)
@@ -1291,7 +1290,7 @@ class KaomojiBrowser(QWidget):
             key,
             button,
         ) in self.kaomoji_button_cache.items():
-            if key not in visible_ids:
+            if key not in visible_keys:
                 button.hide()
 
         visible_buttons: list[KaomojiButton] = []
@@ -1323,7 +1322,7 @@ class KaomojiBrowser(QWidget):
             section_buttons: list[KaomojiButton] = []
 
             for kaomoji in items:
-                key = id(kaomoji)
+                key = (id(kaomoji), section_type == "favorites")
 
                 button = self.kaomoji_button_cache.get(key)
                 new_button = button is None
@@ -1398,16 +1397,6 @@ class KaomojiBrowser(QWidget):
         kaomoji: Kaomoji,
         main_tags: set[str],
     ) -> tuple[str, str | None]:
-        # Favorites always wins.
-        if kaomoji.get(
-            "favorite",
-            False,
-        ):
-            return (
-                "favorites",
-                None,
-            )
-
         tags = kaomoji.get(
             "tags",
             [],
@@ -1453,6 +1442,9 @@ class KaomojiBrowser(QWidget):
         main_tags = set(self.main_tags)
 
         for kaomoji in kaomoji_items:
+            if kaomoji.get("favorite", False):
+                groups.setdefault(("favorites", None), []).append(kaomoji)
+
             section = self.get_kaomoji_section(kaomoji, main_tags)
 
             groups.setdefault(

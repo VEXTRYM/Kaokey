@@ -279,7 +279,7 @@ class MainWindow(QMainWindow):
 
     def copy_enhanced_text(self, text: str) -> None:
         QApplication.clipboard().setText(text)
-        preview = text.replace("\r\n", " ↵ ").replace("\n", " ↵ ").replace("\r", " ↵ ")
+        preview = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
         self.status_bar.showMessage(f"Copied: {preview}", STATUS_BAR_DURATION)
 
     def closeEvent(

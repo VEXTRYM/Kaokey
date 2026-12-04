@@ -106,9 +106,9 @@ class TextEnchTab(QWidget):
             sample_label.setTextFormat(Qt.TextFormat.PlainText)
             # Show multiline input on one row without altering the copied text.
             preview = (
-                variant.text.replace("\r\n", " ↵ ")
-                .replace("\n", " ↵ ")
-                .replace("\r", " ↵ ")
+                variant.text.replace("\r\n", " ")
+                .replace("\n", " ")
+                .replace("\r", " ")
             )
             sample_label.setText(preview)
             sample_label.setTextInteractionFlags(
@@ -119,7 +119,7 @@ class TextEnchTab(QWidget):
                 QSizePolicy.Policy.Ignored,
                 QSizePolicy.Policy.Preferred,
             )
-            style_unicode_text(sample_label, "".join(dict.fromkeys(variant.text)))
+            style_unicode_text(sample_label, "".join(dict.fromkeys(preview)))
 
             copy_button = QPushButton(self.tr("Copy"))
             copy_button.clicked.connect(

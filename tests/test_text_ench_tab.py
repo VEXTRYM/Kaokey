@@ -1,7 +1,9 @@
+import string
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
+from PySide6.QtGui import QTextLayout
 from PySide6.QtWidgets import QApplication, QLabel
 
 from kaokey.application.app_state import AppState
@@ -12,6 +14,7 @@ from kaokey.platforms.popup_backend import UnavailablePopupBackend
 from kaokey.platforms.startup import UnavailableStartupBackend
 from kaokey.ui.coordinators import popup_coordinator, settings_coordinator
 from kaokey.ui.main_window import MainWindow
+from kaokey.ui.styling.unicode_fonts import bundled_font_families
 from kaokey.ui.tabs.text_ench_tab import TextEnchTab
 from kaokey.ui.tray import TrayController
 
@@ -30,7 +33,7 @@ def test_text_ench_tab_generates_plain_text_and_copies_selected_variant(
     tab.text_input.setPlainText("<Hi>&\nYo")
     assert tab.enchance_button.isEnabled()
     tab.enchance_button.click()
-    assert len(tab.variants) >= 20
+    assert len(tab.variants) == 16
     assert tab.results_layout.count() == len(tab.variants)
 
     row = tab.results_layout.itemAt(0)
@@ -44,7 +47,8 @@ def test_text_ench_tab_generates_plain_text_and_copies_selected_variant(
     assert not sample.wordWrap()
     assert "<" in sample.text()
     assert "\n" not in sample.text()
-    assert "↵" in sample.text()
+    assert "↵" not in sample.text()
+    assert sample.text() == tab.variants[0].text.replace("\n", " ")
 
     first_variant, copy_button = tab._result_controls[0]
     copy_button.click()
@@ -105,11 +109,40 @@ def test_text_ench_tab_sits_left_of_settings_and_copies_in_main_window(
     multiline_preview = multiline_widget.findChild(QLabel)
     assert multiline_preview is not None
     assert "\n" not in multiline_preview.text()
-    assert "↵" in multiline_preview.text()
+    assert "↵" not in multiline_preview.text()
+    assert multiline_preview.text() == multiline.text.replace("\n", " ")
     copy_button.click()
     assert qapp.clipboard().text() == multiline.text
     assert window.status_bar.currentMessage() == (
-        f"Copied: {multiline.text.replace(chr(10), ' ↵ ')}"
+        f"Copied: {multiline.text.replace(chr(10), ' ')}"
     )
     window.close()
     window.deleteLater()
+
+
+def test_text_ench_renders_unicode_alphabets_with_bundled_fonts(
+    qapp: QApplication,
+) -> None:
+    del qapp
+    tab = TextEnchTab()
+    original = string.ascii_letters + string.digits + " !?\nПривет"
+    tab.text_input.setPlainText(original)
+    tab.enchance_button.click()
+    bundled, _ = bundled_font_families()
+    assert len(tab.variants) == 16
+    for index, variant in enumerate(tab.variants):
+        assert len(variant.text) == len(original)
+        row = tab.results_layout.itemAt(index).widget()
+        sample = row.findChild(QLabel)
+        assert sample is not None
+        assert sample.font().families()[0] in bundled
+        layout = QTextLayout(sample.text(), sample.font())
+        layout.beginLayout()
+        layout.createLine()
+        layout.endLayout()
+        runs = layout.glyphRuns()
+        assert runs, variant.name
+        for run in runs:
+            assert run.rawFont().familyName() in bundled, variant.name
+            assert 0 not in run.glyphIndexes(), variant.name
+    tab.deleteLater()
