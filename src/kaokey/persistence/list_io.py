@@ -14,17 +14,34 @@ from kaokey.core.models import (
 from kaokey.core.validators import (
     validate_kaomoji_content,
 )
+from kaokey.persistence import storage
 from kaokey.persistence.storage import validate_library_data, write_library_file
+
+MAX_IMPORT_BYTES = 16 * 1024 * 1024
+
+
+def export_path(path: str) -> Path:
+    target = Path(path)
+    if target.suffix.lower() != ".json":
+        target = target.with_name(target.name + ".json")
+    for protected in (storage.DATA_PATH, storage.DEFAULT_DATA_PATH):
+        if target.resolve() == protected.resolve() or (
+            target.exists() and protected.exists() and target.samefile(protected)
+        ):
+            raise ValueError("Choose a different file. This is a Kaokey library.")
+    return target
 
 
 def export_kaomoji_list(
     path: str,
     kaomoji_list: KaomojiList,
 ) -> Path:
-    file_path = Path(path)
-
-    if file_path.suffix.lower() != ".json":
-        file_path = file_path.with_suffix(".json")
+    try:
+        file_path = export_path(path)
+        if file_path != Path(path) and file_path.exists():
+            raise ValueError(f"Export file already exists: {file_path}")
+    except OSError as error:
+        raise ValueError(f"Could not check export path: {error}") from error
 
     export_list = make_export_list(kaomoji_list)
 
@@ -49,8 +66,13 @@ def import_kaomoji_list(
     file_path = Path(path)
 
     try:
-        with file_path.open(encoding="utf-8") as file:
-            raw_data = json.load(file)
+        with file_path.open("rb") as file:
+            content = file.read(MAX_IMPORT_BYTES + 1)
+        if len(content) > MAX_IMPORT_BYTES:
+            raise ValueError("Import file exceeds 16 MiB.")
+        raw_data = json.loads(content.decode("utf-8"))
+    except RecursionError as error:
+        raise ValueError("Import JSON is nested too deeply.") from error
 
     except json.JSONDecodeError as error:
         raise ValueError("File is not valid JSON.") from error
@@ -68,114 +90,25 @@ def import_kaomoji_list(
 
     raw_list = library["lists"][0]
 
-    # =========================
-    # List name
-    # =========================
-
-    name = raw_list.get("name")
-
-    if not isinstance(
-        name,
-        str,
-    ):
-        raise ValueError("List name is invalid.")
-
-    name = name.strip()
-
+    name = raw_list["name"].strip()
     if not name:
         raise ValueError("List name cannot be empty.")
 
-    # =========================
-    # Main tags
-    # =========================
-
-    raw_main_tags = raw_list.get("main_tags")
-
-    if not isinstance(
-        raw_main_tags,
-        list,
-    ):
-        raise ValueError("Main tags are invalid.")
-
-    main_tags: list[str] = []
-
-    for tag in raw_main_tags:
-        if not isinstance(
-            tag,
-            str,
-        ):
-            raise ValueError("Main tags must be strings.")
-
-        if len(tag) > MAX_TAG_LENGTH:
-            raise ValueError(f'Main tag "{tag}" ' "is too long.")
-
-        if tag in main_tags:
-            raise ValueError("Duplicate main tag: " f"{tag}")
-
-        main_tags.append(tag)
-
+    main_tags = raw_list["main_tags"]
     if len(main_tags) > MAX_MAIN_TAGS:
-        raise ValueError("Imported list contains " "too many main tags.")
-
-    # =========================
-    # Kaomoji
-    # =========================
-
-    raw_kaomoji = raw_list.get("kaomoji")
-
-    if not isinstance(
-        raw_kaomoji,
-        list,
-    ):
-        raise ValueError("Kaomoji data is invalid.")
+        raise ValueError("Imported list contains too many main tags.")
+    if len(set(main_tags)) != len(main_tags):
+        raise ValueError("Duplicate main tag.")
+    for tag in main_tags:
+        if len(tag) > MAX_TAG_LENGTH:
+            raise ValueError(f'Main tag "{tag}" is too long.')
 
     kaomoji_items: list[Kaomoji] = []
-
     existing_names: set[str] = set()
-
-    for index, raw_item in enumerate(
-        raw_kaomoji,
-        start=1,
-    ):
-        if not isinstance(
-            raw_item,
-            dict,
-        ):
-            raise ValueError("Invalid kaomoji at " f"position {index}.")
-
-        item_name = raw_item.get("name")
-
-        text = raw_item.get("text")
-
-        tags = raw_item.get("tags")
-
-        if not isinstance(
-            item_name,
-            str,
-        ):
-            raise ValueError("Invalid name at " f"position {index}.")
-
-        if not isinstance(
-            text,
-            str,
-        ):
-            raise ValueError("Invalid text at " f"position {index}.")
-
-        if not isinstance(
-            tags,
-            list,
-        ):
-            raise ValueError("Invalid tags at " f"position {index}.")
-
-        if not all(
-            isinstance(
-                tag,
-                str,
-            )
-            for tag in tags
-        ):
-            raise ValueError("Tags must be strings " f"at position {index}.")
-
+    for index, raw_item in enumerate(raw_list["kaomoji"], 1):
+        item_name = raw_item["name"]
+        text = raw_item["text"]
+        tags = raw_item["tags"]
         error = validate_kaomoji_content(
             text,
             tags,

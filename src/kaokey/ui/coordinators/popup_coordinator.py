@@ -62,7 +62,7 @@ class PopupCoordinator(QObject):
             app,
             QApplication,
         ):
-            raise RuntimeError("PopupCoordinator requires QApplication.")
+            raise TypeError("PopupCoordinator requires QApplication.")
 
         if backend is None:
             backend = create_popup_backend(
@@ -298,18 +298,19 @@ class PopupCoordinator(QObject):
         kaomoji: Kaomoji,
         attempts_left: int,
     ) -> None:
-        if (
-            self.active_hotkey is not None
-            and not self.backend.hotkey_keys_released()
-            and attempts_left > 0
-        ):
-            QTimer.singleShot(
-                INSERTION_KEY_RELEASE_POLL_INTERVAL_MS,
-                lambda: self.try_popup_insertion(
-                    kaomoji,
-                    attempts_left - 1,
-                ),
-            )
+        if self.active_hotkey is not None and not self.backend.hotkey_keys_released():
+            if attempts_left <= 0:
+                self.status_bar.showMessage("Release the shortcut keys and try again.", STATUS_BAR_DURATION)
+                return
+            session = self.session_id
+            target = self.target
+
+            def retry() -> None:
+                if (self.session_id == session and self.target is target
+                        and self.popup_window.isVisible()):
+                    self.try_popup_insertion(kaomoji, attempts_left - 1)
+
+            QTimer.singleShot(INSERTION_KEY_RELEASE_POLL_INTERVAL_MS, retry)
             return
 
         base_text = kaomoji["text"]
@@ -326,6 +327,12 @@ class PopupCoordinator(QObject):
                 text,
                 before_focus_transfer=self.popup_window.suspend_auto_close,
             )
+
+        if result is not None and result.uncertain:
+            self.status_bar.showMessage(
+                "Insertion unconfirmed. Check the destination before retrying.", STATUS_BAR_DURATION,
+            )
+            return
 
         if result is None or not result.inserted:
             self.copy_text(text)
@@ -379,4 +386,5 @@ class PopupCoordinator(QObject):
     def shutdown(
         self,
     ) -> None:
+        self.clear_target()
         self.backend.clear_hotkey()

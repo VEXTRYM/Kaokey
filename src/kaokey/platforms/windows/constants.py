@@ -1,8 +1,3 @@
-from kaokey.config.popup_constants import (
-    INSERTION_KEY_RELEASE_MAX_ATTEMPTS,
-    INSERTION_KEY_RELEASE_POLL_INTERVAL_MS,
-    INSERTION_POPUP_REFOCUS_DELAY_MS,
-)
 
 # =============================
 # Global hotkey

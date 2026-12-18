@@ -1,3 +1,5 @@
+import logging
+import threading
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -6,9 +8,12 @@ from PySide6.QtCore import (
     QCoreApplication,
     QObject,
     QTimer,
+    Signal,
+    Slot,
 )
 from PySide6.QtGui import QGuiApplication, QScreen
 
+from kaokey.config.popup_constants import POPUP_CONTEXT_CAPTURE_TIMEOUT_MS
 from kaokey.platforms.popup_backend import (
     PopupCapabilities,
     PopupContext,
@@ -26,6 +31,7 @@ from kaokey.platforms.windows.coordinates import (
     screen_for_native_rect,
 )
 from kaokey.platforms.windows.foreground import (
+    WindowsForegroundContext,
     capture_foreground_context,
 )
 from kaokey.platforms.windows.hotkey import (
@@ -53,6 +59,8 @@ class WindowsPopupTarget:
 class WindowsPopupBackend(QObject):
     """Windows implementation of the services used by PopupCoordinator."""
 
+    _captured = Signal(object)
+
     def __init__(
         self,
         app: QCoreApplication,
@@ -61,6 +69,12 @@ class WindowsPopupBackend(QObject):
         super().__init__(parent)
 
         self.app = app
+        self._capture_busy = False
+        self._pending_capture: tuple[WindowsForegroundContext, PopupContextCallback] | None = None
+        self._captured.connect(self._finish_capture)
+        self._capture_timer = QTimer(self)
+        self._capture_timer.setSingleShot(True)
+        self._capture_timer.timeout.connect(self._fallback_capture)
         self._hotkey: WindowsGlobalHotkey | None = None
         self._insertion_guard = WindowsInsertionGuard(self)
         app.aboutToQuit.connect(self._insertion_guard.stop)
@@ -96,7 +110,12 @@ class WindowsPopupBackend(QObject):
         self,
         screens: Sequence[QScreen],
     ) -> PopupContext:
-        native_context = capture_foreground_context()
+        return self._to_context(capture_foreground_context(), screens)
+
+    @staticmethod
+    def _to_context(
+        native_context: WindowsForegroundContext, screens: Sequence[QScreen],
+    ) -> PopupContext:
 
         target = WindowsPopupTarget(
             window_handle=native_context.window_handle,
@@ -134,7 +153,52 @@ class WindowsPopupBackend(QObject):
         screens: Sequence[QScreen],
         callback: PopupContextCallback,
     ) -> None:
-        callback(self.capture_context(screens))
+        # Freeze the target before any worker starts. The worker's result can
+        # improve placement, but cannot redirect insertion to a different HWND.
+        native = capture_foreground_context(native_only=True)
+        if self._capture_busy or native.window_handle is None:
+            self._pending_capture = None
+            self._capture_timer.stop()
+            callback(self._to_context(native, screens))
+            return
+        self._pending_capture = (native, callback)
+        self._capture_busy = True
+        self._capture_timer.start(POPUP_CONTEXT_CAPTURE_TIMEOUT_MS - 100)
+        threading.Thread(target=self._probe_caret, name="kaokey-caret", daemon=True).start()
+
+    def _probe_caret(self) -> None:
+        result = None
+        try:
+            # UIA and MSAA initialize and release COM on this same thread.
+            result = capture_foreground_context()
+        except Exception:
+            logging.getLogger(__name__).exception("Could not query caret")
+        try:
+            self._captured.emit(result)
+        except RuntimeError:
+            # The application was closed while a provider was blocked.
+            return
+
+    def _fallback_capture(self) -> None:
+        self._deliver_capture(None)
+
+    @Slot(object)
+    def _finish_capture(self, result: WindowsForegroundContext | None) -> None:
+        self._capture_busy = False
+        self._capture_timer.stop()
+        self._deliver_capture(result)
+
+    def _deliver_capture(self, result: WindowsForegroundContext | None) -> None:
+        pending = self._pending_capture
+        self._pending_capture = None
+        if pending is None:
+            return
+        native, callback = pending
+        if (result is not None and result.window_handle == native.window_handle
+                and result.focus_window_handle == native.focus_window_handle
+                and result.caret_rect is not None):
+            native = result
+        callback(self._to_context(native, QGuiApplication.screens()))
 
     def set_hotkey(
         self,
@@ -222,6 +286,8 @@ class WindowsPopupBackend(QObject):
     def clear_hotkey(
         self,
     ) -> None:
+        self._capture_timer.stop()
+        self._pending_capture = None
         self._insertion_guard.stop()
         hotkey = self._hotkey
 
@@ -286,6 +352,9 @@ class WindowsPopupBackend(QObject):
             target.focus_handle,
             text,
         )
+
+        if direct_inserted is None:
+            return PopupInsertionResult(inserted=False, uncertain=True)
 
         if direct_inserted:
             return PopupInsertionResult(

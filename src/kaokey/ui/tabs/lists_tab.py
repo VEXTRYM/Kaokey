@@ -160,7 +160,7 @@ class ListsTab(QWidget):
             # Select
             # =====================
 
-            select_button = QPushButton(name)
+            select_button = QPushButton(name.replace("&", "&&"))
 
             is_active = name == self.active_name
 

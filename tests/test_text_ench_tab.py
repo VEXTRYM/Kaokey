@@ -132,7 +132,10 @@ def test_text_ench_renders_unicode_alphabets_with_bundled_fonts(
     assert len(tab.variants) == 16
     for index, variant in enumerate(tab.variants):
         assert len(variant.text) == len(original)
-        row = tab.results_layout.itemAt(index).widget()
+        item = tab.results_layout.itemAt(index)
+        assert item is not None
+        row = item.widget()
+        assert row is not None
         sample = row.findChild(QLabel)
         assert sample is not None
         assert sample.font().families()[0] in bundled

@@ -10,6 +10,8 @@ KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 INPUT_EXTRA_INFO = 0x4B414F4B  # Identify Kaokey's events to the insertion guard.
 
+SMTO_ABORTIFHUNG = 0x0002
+EDIT_TIMEOUT_MS = 100
 EM_GETSEL = 0x00B0
 EM_REPLACESEL = 0x00C2
 WINDOW_CLASS_BUFFER_SIZE = 256
@@ -104,8 +106,8 @@ def _async_key_is_down(
 def insert_text_into_native_edit(
     focus_window_handle: int | None,
     text: str,
-) -> bool:
-    """Insert directly into a standard Windows Edit/RichEdit control."""
+) -> bool | None:
+    """Return None if a write may have happened. Never retry it as keystrokes."""
     if sys.platform != "win32":
         return False
 
@@ -143,12 +145,10 @@ def insert_text_into_native_edit(
 
     text_buffer = ctypes.create_unicode_buffer(text)
 
-    user32.SendMessageW(
-        hwnd,
-        EM_REPLACESEL,
-        WPARAM(1),
-        LPARAM(ctypes.addressof(text_buffer)),
-    )
+    if not _edit_message(
+        user32, hwnd, EM_REPLACESEL, 1, ctypes.addressof(text_buffer),
+    ):
+        return None
 
     after_selection = _get_edit_selection(
         user32,
@@ -156,13 +156,15 @@ def insert_text_into_native_edit(
     )
 
     if after_selection is None:
-        return False
+        return None
 
     after_start, after_end = after_selection
 
     expected_position = start + len(utf16_code_units(text))
 
-    return after_start == expected_position and after_end == expected_position
+    if after_start == expected_position and after_end == expected_position:
+        return True
+    return None
 
 
 def is_native_text_control_class(
@@ -194,6 +196,14 @@ def _get_window_class_name(
     return buffer.value
 
 
+def _edit_message(user32: Any, hwnd: HWND, message: int, wparam: int, lparam: int) -> bool:
+    result = ULONG_PTR()
+    return bool(user32.SendMessageTimeoutW(
+        hwnd, message, WPARAM(wparam), LPARAM(lparam),
+        SMTO_ABORTIFHUNG, EDIT_TIMEOUT_MS, ctypes.byref(result),
+    ))
+
+
 def _get_edit_selection(
     user32: Any,
     hwnd: HWND,
@@ -201,12 +211,10 @@ def _get_edit_selection(
     start = DWORD()
     end = DWORD()
 
-    user32.SendMessageW(
-        hwnd,
-        EM_GETSEL,
-        WPARAM(ctypes.addressof(start)),
-        LPARAM(ctypes.addressof(end)),
-    )
+    if not _edit_message(
+        user32, hwnd, EM_GETSEL, ctypes.addressof(start), ctypes.addressof(end),
+    ):
+        return None
 
     return (
         int(start.value),
@@ -404,13 +412,16 @@ def _configure_user32(
     ]
     user32.GetClassNameW.restype = ctypes.c_int
 
-    user32.SendMessageW.argtypes = [
+    user32.SendMessageTimeoutW.argtypes = [
         HWND,
         UINT,
         WPARAM,
         LPARAM,
+        UINT,
+        UINT,
+        ctypes.POINTER(ULONG_PTR),
     ]
-    user32.SendMessageW.restype = LRESULT
+    user32.SendMessageTimeoutW.restype = LRESULT
 
     user32.GetAsyncKeyState.argtypes = [
         ctypes.c_int,

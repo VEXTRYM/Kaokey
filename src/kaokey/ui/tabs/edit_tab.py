@@ -26,6 +26,7 @@ from kaokey.ui.styling.widget_styles import (
     style_unicode_text,
 )
 from kaokey.ui.widgets.main_tags_editor import MainTagsEditor
+from kaokey.ui.widgets.page_bar import PageBar
 
 
 class EditTab(QWidget):
@@ -119,6 +120,9 @@ class EditTab(QWidget):
         self.edit_scroll_area.setWidget(self.edit_list_widget)
 
         layout.addWidget(self.edit_scroll_area)
+        self.pager = PageBar()
+        layout.addWidget(self.pager)
+        self.pager.changed.connect(self.fill_edit_list)
 
         # =========================
         # Signals
@@ -171,6 +175,7 @@ class EditTab(QWidget):
     ) -> None:
         self.main_tags = main_tags
         self.kaomoji = kaomoji
+        self.pager.page = 0
         self.main_tags_editor.set_tags(main_tags)
         self.fill_edit_list()
         self.refresh_main_tag_combo()
@@ -245,9 +250,16 @@ class EditTab(QWidget):
         self,
         _text: str,
     ) -> None:
+        self.pager.page = 0
         self.search_timer.start()
 
     def apply_search_filter(self) -> None:
+        if len(self.kaomoji) > self.pager.page_size:
+            self.fill_edit_list()
+            return
+        self._filter_rows()
+
+    def _filter_rows(self) -> None:
         query = self.search_input.text().strip().lower()
 
         for row_widget, searchable_text in self._edit_rows:
@@ -274,9 +286,17 @@ class EditTab(QWidget):
             widget = layout_item.widget()
 
             if widget is not None:
+                widget.hide()
                 widget.deleteLater()
 
-        for kaomoji in self.kaomoji:
+        items = self.kaomoji
+        paged = len(items) > self.pager.page_size
+        if paged:
+            query = self.search_input.text().strip().lower()
+            if query:
+                items = [item for item in items if query in searchable_kaomoji_text(item)]
+        start, stop = self.pager.bounds(len(items))
+        for kaomoji in items[start:stop]:
             row_widget = QWidget()
 
             row_layout = QHBoxLayout(row_widget)
@@ -345,6 +365,8 @@ class EditTab(QWidget):
                 )
             )
 
+            for label in (name_label, kaomoji_label, tags_label):
+                label.setTextFormat(Qt.TextFormat.PlainText)
             details_layout.addWidget(name_label)
 
             details_layout.addWidget(kaomoji_label)
@@ -362,4 +384,7 @@ class EditTab(QWidget):
                 (row_widget, searchable_kaomoji_text(kaomoji))
             )
 
-        self.apply_search_filter()
+        if paged:
+            self.edit_scroll_area.verticalScrollBar().setValue(0)
+        else:
+            self._filter_rows()

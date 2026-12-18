@@ -41,6 +41,7 @@ class PopupInsertionResult:
 
     inserted: bool
     focus_transferred: bool = False
+    uncertain: bool = False
 
 
 @dataclass(frozen=True)

@@ -20,6 +20,7 @@ from kaokey.core.models import KaomojiList
 from kaokey.persistence.list_io import (
     import_kaomoji_list,
 )
+from kaokey.ui.coordinators.save_errors import report_save_error
 from kaokey.ui.styling.style_constants import STATUS_BAR_DURATION
 from kaokey.ui.tabs.lists_tab import ListsTab
 from kaokey.ui.tabs.settings_tab import SettingsTab
@@ -75,6 +76,7 @@ class ListsCoordinator(QObject):
             self.state.active_list_name,
         )
 
+    @report_save_error
     def switch_list(
         self,
         name: str,
@@ -99,6 +101,7 @@ class ListsCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def create_list(
         self,
         name: str,
@@ -121,6 +124,7 @@ class ListsCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def rename_list(
         self,
         name: str,
@@ -159,6 +163,7 @@ class ListsCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def delete_list(
         self,
         name: str,
@@ -254,6 +259,7 @@ class ListsCoordinator(QObject):
 
         return None
 
+    @report_save_error
     def import_as_new_list(
         self,
         imported_list: KaomojiList,
@@ -268,6 +274,7 @@ class ListsCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def merge_into_current_list(
         self,
         imported_list: KaomojiList,
@@ -307,6 +314,7 @@ class ListsCoordinator(QObject):
 
         self.import_as_new_list(default_list)
 
+    @report_save_error
     def reset_all_lists(
         self,
     ) -> None:

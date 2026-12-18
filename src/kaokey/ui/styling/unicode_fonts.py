@@ -75,7 +75,7 @@ def bundled_font_families() -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]
 def _load_bundled_fonts() -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
     font_dir = resource_root() / "fonts"
     files = {path.name: path for path in font_dir.glob("*.tt[fc]")}
-    ordered = list(PRIMARY_FONT_FILES)
+    ordered: list[str] = list(PRIMARY_FONT_FILES)
     ordered.extend(sorted(files.keys() - set(ordered)))
     families: list[str] = []
     by_file: dict[str, tuple[str, ...]] = {}
@@ -108,7 +108,7 @@ def font_with_unicode_fallbacks(
     """Use shipped faces first and preserve automatic system glyph fallback."""
     font = QFont(base_font)
     _, by_file = bundled_font_families()
-    families = list(by_file.get(preferred_file, ())[:1])
+    families = list(by_file.get(preferred_file or "", ())[:1])
     families.extend(extra_families)
     for filename in PRIMARY_FONT_FILES:
         families.extend(by_file.get(filename, ())[:1])
@@ -126,7 +126,7 @@ def font_for_text(base_font: QFont, text: str) -> QFont:
 
     _, by_file = bundled_font_families()
     preferred_file = _preferred_script_file(text)
-    candidates = list(by_file.get(preferred_file, ())[:1])
+    candidates = list(by_file.get(preferred_file or "", ())[:1])
     for filename in PRIMARY_FONT_FILES:
         candidates.extend(by_file.get(filename, ())[:1])
 

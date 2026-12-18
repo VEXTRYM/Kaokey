@@ -17,6 +17,7 @@ from kaokey.core.validators import (
     validate_kaomoji_content,
     validate_name,
 )
+from kaokey.ui.coordinators.save_errors import report_save_error
 from kaokey.ui.popup.popup_window import PopupWindow
 from kaokey.ui.styling.style_constants import STATUS_BAR_DURATION
 from kaokey.ui.tabs.constructor_tab import ConstructorTab
@@ -75,6 +76,7 @@ class LibraryCoordinator(QObject):
     ) -> None:
         self.copy_text(kaomoji["text"])
 
+    @report_save_error
     def toggle_favorite(
         self,
         kaomoji: Kaomoji,
@@ -120,7 +122,12 @@ class LibraryCoordinator(QObject):
     def handle_active_list_changed(
         self,
     ) -> None:
-        self.cancel_constructor_edit()
+        if self.editing_kaomoji is not None:
+            if self.constructor_tab.has_unsaved_changes():
+                self.editing_kaomoji = None
+                self.constructor_tab.keep_as_draft()
+            else:
+                self.cancel_constructor_edit()
         self.refresh_active_list_views()
 
     def cancel_constructor_edit(
@@ -133,6 +140,15 @@ class LibraryCoordinator(QObject):
         self,
         kaomoji: Kaomoji,
     ) -> None:
+        if self.constructor_tab.has_unsaved_changes():
+            answer = QMessageBox.question(
+                self.dialog_parent, "Discard draft?",
+                "Discard the unsaved constructor draft and edit this kaomoji?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         self.editing_kaomoji = kaomoji
 
         data: KaomojiInput = {
@@ -144,6 +160,7 @@ class LibraryCoordinator(QObject):
         self.constructor_tab.load_for_edit(data)
         self.tabs.setCurrentWidget(self.constructor_tab)
 
+    @report_save_error
     def submit_constructor(
         self,
         input_data: KaomojiInput,
@@ -219,6 +236,7 @@ class LibraryCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def delete_kaomoji(
         self,
         kaomoji: Kaomoji,
@@ -237,10 +255,9 @@ class LibraryCoordinator(QObject):
         if answer != QMessageBox.StandardButton.Yes:
             return
 
+        self.state.delete_kaomoji(kaomoji)
         if kaomoji is self.editing_kaomoji:
             self.cancel_constructor_edit()
-
-        self.state.delete_kaomoji(kaomoji)
         self.refresh_kaomoji_views()
 
         self.status_bar.showMessage(
@@ -248,6 +265,7 @@ class LibraryCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def add_main_tag(
         self,
         tag: str,
@@ -271,6 +289,7 @@ class LibraryCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def remove_main_tag(
         self,
         tag: str,
@@ -285,6 +304,7 @@ class LibraryCoordinator(QObject):
             STATUS_BAR_DURATION,
         )
 
+    @report_save_error
     def move_main_tag(
         self,
         tag: str,

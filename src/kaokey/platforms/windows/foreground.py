@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
+from kaokey.geometry import Rect
 from kaokey.platforms.windows.accessibility import (
     get_accessible_caret_rect,
 )
@@ -15,7 +16,6 @@ from kaokey.platforms.windows.ui_automation import (
     UiaCaretSnapshot,
     get_uia_caret_snapshot,
 )
-from kaokey.geometry import Rect
 
 GUI_CARETBLINKING = 0x00000001
 
@@ -69,7 +69,7 @@ class WindowsForegroundContext:
     window_rect: Rect | None
 
 
-def capture_foreground_context() -> WindowsForegroundContext:
+def capture_foreground_context(*, native_only: bool = False) -> WindowsForegroundContext:
     user32 = _load_user32()
 
     _configure_user32(user32)
@@ -113,6 +113,10 @@ def capture_foreground_context() -> WindowsForegroundContext:
             user32,
             thread_info,
         )
+
+    window_rect = _get_window_rect(user32, hwnd)
+    if native_only:
+        return WindowsForegroundContext(window_handle, focus_handle, native_rect, window_rect)
 
     # Query UI Automation on every invocation, even when a Win32 caret exists.
     # Firefox exposes a synthetic system caret that can lag one invocation
@@ -167,11 +171,6 @@ def capture_foreground_context() -> WindowsForegroundContext:
         caret_rect = None
         caret_source = "none"
 
-    window_rect = _get_window_rect(
-        user32,
-        hwnd,
-    )
-
     if CARET_DIAGNOSTICS_ENABLED:
         _print_caret_diagnostics(
             window_handle=window_handle,
@@ -216,7 +215,7 @@ def _try_uia_snapshot() -> tuple[UiaCaretSnapshot | None, str | None]:
             get_uia_caret_snapshot(),
             None,
         )
-    except Exception as error:
+    except (OSError, RuntimeError, ValueError, OverflowError, ctypes.ArgumentError) as error:
         return (
             None,
             repr(error),
@@ -235,7 +234,7 @@ def _try_msaa_caret(
             ),
             None,
         )
-    except Exception as error:
+    except (OSError, RuntimeError, ValueError, OverflowError, ctypes.ArgumentError) as error:
         return (
             None,
             repr(error),

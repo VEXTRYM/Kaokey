@@ -1,4 +1,5 @@
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from kaokey.config.constants import MAX_MAIN_TAGS
 from kaokey.core.library import (
@@ -24,6 +25,10 @@ from kaokey.persistence.storage import load_data, save_data
 SaveCallback = Callable[[KaokeyData], None]
 
 
+class LibrarySaveError(OSError):
+    """A change was rolled back because its library could not be saved."""
+
+
 class AppState:
     def __init__(
         self,
@@ -34,8 +39,12 @@ class AppState:
         self._save_callback = save_callback
         self.next_favorite_order = 1
 
-        if self._initialize_favorites():
-            self.save()
+        if any(item.get("favorite") and type(item.get("favorite_order")) is not int
+               for item in self.kaomoji):
+            with self._change():
+                self._initialize_favorites()
+        else:
+            self._initialize_favorites()
 
     @classmethod
     def load(cls) -> "AppState":
@@ -79,7 +88,42 @@ class AppState:
     # =============================
 
     def save(self) -> None:
-        self._save_callback(self.data)
+        try:
+            self._save_callback(self.data)
+        except (OSError, ValueError, RecursionError) as error:
+            raise LibrarySaveError(f"Could not save the library. {error}") from error
+
+    @contextmanager
+    def _change(self) -> Iterator[None]:
+        # The editor and both browsers retain references to lists and items.
+        # Undo in place, including favorite migration on a newly selected list.
+        active = self.active_list_name
+        order = self.next_favorite_order
+        lists = self.data["lists"]
+        previous = lists.copy()
+        contents = [
+            (entry, entry["name"], entry["main_tags"].copy(), entry["kaomoji"].copy())
+            for entry in previous
+        ]
+        # Item tags are replaced as a whole, never edited in place.
+        items = [(item, item.copy()) for entry in previous for item in entry["kaomoji"]]
+        try:
+            yield
+            self.save()
+        except Exception:
+            self.data["lists"] = lists
+            lists[:] = previous
+            self.data["active_list"] = active
+            self.next_favorite_order = order
+            for entry, name, tags, faces in contents:
+                entry["name"] = name
+                entry["main_tags"][:] = tags
+                entry["kaomoji"][:] = faces
+            for item, original in items:
+                item.pop("favorite", None)
+                item.pop("favorite_order", None)
+                item.update(original)
+            raise
 
     # =============================
     # Favorites
@@ -147,25 +191,24 @@ class AppState:
             False,
         )
 
-        if is_favorite:
-            kaomoji["favorite"] = False
+        with self._change():
+            if is_favorite:
+                kaomoji["favorite"] = False
 
-            kaomoji.pop(
-                "favorite_order",
-                None,
-            )
+                kaomoji.pop(
+                    "favorite_order",
+                    None,
+                )
 
-            new_state = False
+                new_state = False
 
-        else:
-            kaomoji["favorite"] = True
+            else:
+                kaomoji["favorite"] = True
 
-            kaomoji["favorite_order"] = self.next_favorite_order
+                kaomoji["favorite_order"] = self.next_favorite_order
 
-            self.next_favorite_order += 1
-            new_state = True
-
-        self.save()
+                self.next_favorite_order += 1
+                new_state = True
 
         return new_state
 
@@ -194,9 +237,8 @@ class AppState:
             "favorite": False,
         }
 
-        self.kaomoji.append(new_kaomoji)
-
-        self.save()
+        with self._change():
+            self.kaomoji.append(new_kaomoji)
 
         return new_kaomoji
 
@@ -205,16 +247,15 @@ class AppState:
         kaomoji: Kaomoji,
         input_data: KaomojiInput,
     ) -> None:
-        kaomoji["name"] = input_data["name"]
+        with self._change():
+            kaomoji["name"] = input_data["name"]
 
-        kaomoji["text"] = input_data["text"]
+            kaomoji["text"] = input_data["text"]
 
-        kaomoji["tags"] = list(input_data["tags"])
+            kaomoji["tags"] = list(input_data["tags"])
 
-        # favorite and favorite_order are
-        # deliberately preserved.
-
-        self.save()
+            # favorite and favorite_order are
+            # deliberately preserved.
 
     def delete_kaomoji(
         self,
@@ -222,8 +263,8 @@ class AppState:
     ) -> None:
         for index, item in enumerate(self.kaomoji):
             if item is kaomoji:
-                del self.kaomoji[index]
-                self.save()
+                with self._change():
+                    del self.kaomoji[index]
                 return
 
         raise ValueError("Kaomoji is not in the active list.")
@@ -245,9 +286,8 @@ class AppState:
         if len(self.main_tags) >= MAX_MAIN_TAGS:
             raise ValueError("Maximum number of main " f"tags is {MAX_MAIN_TAGS}.")
 
-        self.main_tags.append(tag)
-
-        self.save()
+        with self._change():
+            self.main_tags.append(tag)
 
         return True
 
@@ -258,9 +298,8 @@ class AppState:
         if tag not in self.main_tags:
             return False
 
-        self.main_tags.remove(tag)
-
-        self.save()
+        with self._change():
+            self.main_tags.remove(tag)
 
         return True
 
@@ -285,10 +324,9 @@ class AppState:
         if current_index == new_index:
             return False
 
-        self.main_tags.pop(current_index)
-        self.main_tags.insert(new_index, tag)
-
-        self.save()
+        with self._change():
+            self.main_tags.pop(current_index)
+            self.main_tags.insert(new_index, tag)
 
         return True
 
@@ -303,13 +341,13 @@ class AppState:
         if name == self.active_list_name:
             return False
 
-        set_active_list(
-            self.data,
-            name,
-        )
+        with self._change():
+            set_active_list(
+                self.data,
+                name,
+            )
 
-        self._initialize_favorites()
-        self.save()
+            self._initialize_favorites()
 
         return True
 
@@ -317,15 +355,15 @@ class AppState:
         self,
         name: str,
     ) -> KaomojiList:
-        new_list = create_kaomoji_list(
-            self.data,
-            name,
-        )
+        with self._change():
+            new_list = create_kaomoji_list(
+                self.data,
+                name,
+            )
 
-        self.data["active_list"] = new_list["name"]
+            self.data["active_list"] = new_list["name"]
 
-        self._initialize_favorites()
-        self.save()
+            self._initialize_favorites()
 
         return new_list
 
@@ -334,13 +372,12 @@ class AppState:
         old_name: str,
         new_name: str,
     ) -> KaomojiList:
-        renamed_list = rename_kaomoji_list(
-            self.data,
-            old_name,
-            new_name,
-        )
-
-        self.save()
+        with self._change():
+            renamed_list = rename_kaomoji_list(
+                self.data,
+                old_name,
+                new_name,
+            )
 
         return renamed_list
 
@@ -350,15 +387,14 @@ class AppState:
     ) -> bool:
         was_active = name == self.active_list_name
 
-        delete_kaomoji_list(
-            self.data,
-            name,
-        )
+        with self._change():
+            delete_kaomoji_list(
+                self.data,
+                name,
+            )
 
-        if was_active:
-            self._initialize_favorites()
-
-        self.save()
+            if was_active:
+                self._initialize_favorites()
 
         return was_active
 
@@ -370,15 +406,15 @@ class AppState:
         self,
         imported_list: KaomojiList,
     ) -> KaomojiList:
-        new_list = add_imported_list(
-            self.data,
-            imported_list,
-        )
+        with self._change():
+            new_list = add_imported_list(
+                self.data,
+                imported_list,
+            )
 
-        self.data["active_list"] = new_list["name"]
+            self.data["active_list"] = new_list["name"]
 
-        self._initialize_favorites()
-        self.save()
+            self._initialize_favorites()
 
         return new_list
 
@@ -386,12 +422,11 @@ class AppState:
         self,
         imported_list: KaomojiList,
     ) -> MergeReport:
-        report = merge_kaomoji_lists(
-            self.current_list,
-            imported_list,
-        )
-
-        self.save()
+        with self._change():
+            report = merge_kaomoji_lists(
+                self.current_list,
+                imported_list,
+            )
 
         return report
 
@@ -412,10 +447,10 @@ class AppState:
 
         replacement_data["active_list"] = new_list["name"]
 
-        self.data["lists"] = replacement_data["lists"]
-        self.data["active_list"] = replacement_data["active_list"]
+        with self._change():
+            self.data["lists"] = replacement_data["lists"]
+            self.data["active_list"] = replacement_data["active_list"]
 
-        self._initialize_favorites()
-        self.save()
+            self._initialize_favorites()
 
         return new_list

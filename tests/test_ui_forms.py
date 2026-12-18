@@ -1,3 +1,5 @@
+from itertools import pairwise
+
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QInputMethodEvent, QTextCursor
 from PySide6.QtTest import QTest
@@ -81,7 +83,7 @@ def test_constructor_displays_mixed_scripts_in_insertion_order(
     _, line = edit._visual_layout()
     positions = edit._boundaries()
     x_positions = [edit._caret_x(line, position) for position in positions]
-    assert all(left < right for left, right in zip(x_positions, x_positions[1:]))
+    assert all(left < right for left, right in pairwise(x_positions))
     assert edit.textCursor().position() == positions[-1]
 
     QTest.keyClick(edit, Qt.Key.Key_Left)

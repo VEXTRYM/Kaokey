@@ -1,10 +1,10 @@
 from collections.abc import Iterable
 from typing import Protocol, TypeVar
 
+from kaokey.geometry import Rect
 from kaokey.platforms.windows.constants import (
     CARET_DIAGNOSTICS_ENABLED,
 )
-from kaokey.geometry import Rect
 
 
 class QRectLike(Protocol):

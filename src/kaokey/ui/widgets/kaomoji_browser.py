@@ -1,3 +1,5 @@
+from html import escape
+
 from PySide6.QtCore import (
     QEvent,
     QObject,
@@ -48,6 +50,7 @@ from kaokey.ui.styling.widget_styles import (
 from kaokey.ui.widgets.kaomoji_button import (
     KaomojiButton,
 )
+from kaokey.ui.widgets.page_bar import PageBar
 
 KAOMOJI_REFRESH_DELAY_MS = 80
 
@@ -169,6 +172,10 @@ class KaomojiBrowser(QWidget):
         self.scroll_area.setWidget(self.grid_widget)
 
         layout.addWidget(self.scroll_area)
+        self.pager = PageBar(page_size=360)
+        layout.addWidget(self.pager)
+        self.pager.changed.connect(self._show_page)
+        self._tag_positions: dict[str, tuple[int, int]] = {}
 
         # =========================
         # Signals
@@ -492,6 +499,13 @@ class KaomojiBrowser(QWidget):
         event: QKeyEvent,
     ) -> bool:
         key = event.key()
+        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and self.pager.pages > 1:
+            if self.refresh_timer.isActive():
+                self.apply_filters()
+            direction = 1 if key == Qt.Key.Key_PageDown else -1
+            if self.pager.go(self.pager.page + direction):
+                self.focus_kaomoji(0)
+            return True
 
         # Keyboard selection must use the current query even when the
         # debounced visual refresh has not run yet.
@@ -781,7 +795,12 @@ class KaomojiBrowser(QWidget):
         else:
             index = 0
 
-        self.focus_main_tag(index + direction)
+        index += direction
+        while 0 <= index < len(self.main_tag_buttons):
+            if self.main_tag_buttons[index].isEnabled():
+                self.focus_main_tag(index)
+                return
+            index += direction
 
     # =============================
     # Kaomoji keyboard navigation
@@ -912,7 +931,10 @@ class KaomojiBrowser(QWidget):
 
         if key == Qt.Key.Key_Up:
             if current_row == 0:
-                self.focus_section("tags")
+                if self.pager.go(self.pager.page - 1):
+                    self.focus_kaomoji(len(self.kaomoji_buttons) - 1)
+                else:
+                    self.focus_section("tags")
                 return
 
             target_row = self.kaomoji_rows[current_row - 1]
@@ -936,6 +958,8 @@ class KaomojiBrowser(QWidget):
 
         if key == Qt.Key.Key_Down:
             if current_row + 1 >= len(self.kaomoji_rows):
+                if self.pager.go(self.pager.page + 1):
+                    self.focus_kaomoji(0)
                 return
 
             target_row = self.kaomoji_rows[current_row + 1]
@@ -1019,6 +1043,7 @@ class KaomojiBrowser(QWidget):
         main_tags: list[str],
         kaomoji: list[Kaomoji],
     ) -> None:
+        self.pager.page = 0
         self.main_tags = main_tags
         self.kaomoji = kaomoji
         self._searchable_text_by_id = {
@@ -1089,7 +1114,7 @@ class KaomojiBrowser(QWidget):
         # =========================
 
         for tag in self.main_tags:
-            button = QPushButton(tag)
+            button = QPushButton(tag.replace("&", "&&"))
 
             style_kaomoji_main_tag_button(button)
 
@@ -1140,29 +1165,31 @@ class KaomojiBrowser(QWidget):
     ) -> None:
         scrollbar = self.scroll_area.verticalScrollBar()
 
-        # "All" now means "show the beginning
-        # of the complete kaomoji browser".
+        if self.refresh_timer.isActive():
+            self.apply_filters()
         if tag is None:
+            self.pager.go(0)
             scrollbar.setValue(scrollbar.minimum())
             return
 
-        label = self.main_tag_section_labels.get(tag)
-
-        # Search is still a real filter. If the
-        # current search hides this whole section,
-        # there is nowhere to scroll to.
-        if label is None:
+        position = self._tag_positions.get(tag)
+        if position is None:
             return
+        offset, item_id = position
+        self.pager.go(offset // self.pager.page_size)
+        label = self.main_tag_section_labels.get(tag)
+        if label is not None:
+            scrollbar.setValue(label.y())
+        else:
+            # A secondary tag and a search result have no section heading.
+            button = self.kaomoji_button_cache.get((item_id, False))
+            if button is not None:
+                scrollbar.setValue(button.y())
+                self.scroll_area.ensureWidgetVisible(button)
 
-        scrollbar.setValue(
-            max(
-                scrollbar.minimum(),
-                min(
-                    label.y(),
-                    scrollbar.maximum(),
-                ),
-            )
-        )
+    def _show_page(self) -> None:
+        self.apply_filters()
+        self.scroll_area.verticalScrollBar().setValue(0)
 
     # =============================
     # Filters
@@ -1172,6 +1199,7 @@ class KaomojiBrowser(QWidget):
         self,
         _text: str,
     ) -> None:
+        self.pager.page = 0
         self.request_refresh()
 
     def request_refresh(self) -> None:
@@ -1212,7 +1240,29 @@ class KaomojiBrowser(QWidget):
         else:
             sections = self.group_kaomoji(filtered_kaomoji)
 
-        self.fill_kaomoji_grid(sections)
+        total = sum(len(items) for _, _, items in sections)
+        start, stop = self.pager.bounds(total)
+        page = []
+        self._tag_positions.clear()
+        main_tags = set(self.main_tags)
+        offset = 0
+        for kind, tag, items in sections:
+            if kind != "favorites":
+                for index, item in enumerate(items, offset):
+                    for item_tag in item["tags"]:
+                        if item_tag in main_tags:
+                            self._tag_positions.setdefault(item_tag, (index, id(item)))
+                if tag is not None and tag in main_tags and items:
+                    self._tag_positions[tag] = (offset, id(items[0]))
+            if offset < stop and offset + len(items) > start:
+                page.append((kind, tag, items[max(0, start - offset):stop - offset]))
+            offset += len(items)
+        for tag, button in zip(self.main_tags, self.main_tag_buttons[1:]):
+            button.setEnabled(tag in self._tag_positions)
+        if self.selected_main_tag not in self._tag_positions and self.all_button is not None:
+            self.selected_main_tag = None
+            self.all_button.setChecked(True)
+        self.fill_kaomoji_grid(page)
 
     # =============================
     # Grid
@@ -1259,6 +1309,7 @@ class KaomojiBrowser(QWidget):
         ) in self.kaomoji_sections:
             self.kaomoji_grid.removeWidget(label)
 
+            label.hide()
             label.deleteLater()
 
             for button in buttons:
@@ -1272,6 +1323,8 @@ class KaomojiBrowser(QWidget):
         # Remove deleted kaomoji
         # =============================
 
+        if len(active_keys) > self.pager.page_size:
+            active_keys = visible_keys
         for key in list(self.kaomoji_button_cache):
             if key in active_keys:
                 continue
@@ -1312,6 +1365,7 @@ class KaomojiBrowser(QWidget):
                 self.grid_widget,
             )
 
+            label.setTextFormat(Qt.TextFormat.PlainText)
             if section_type == "search_results":
                 label.hide()
 
@@ -1327,9 +1381,10 @@ class KaomojiBrowser(QWidget):
                 button = self.kaomoji_button_cache.get(key)
                 new_button = button is None
 
+                caption = kaomoji["text"].replace("&", "&&")
                 if button is None:
                     button = KaomojiButton(
-                        kaomoji["text"],
+                        caption,
                         self.grid_widget,
                     )
 
@@ -1347,13 +1402,13 @@ class KaomojiBrowser(QWidget):
 
                     self.kaomoji_button_cache[key] = button
 
-                text_changed = button.text() != kaomoji["text"]
+                text_changed = button.text() != caption
 
                 if text_changed:
-                    button.setText(kaomoji["text"])
+                    button.setText(caption)
 
                 if new_button or text_changed:
-                    button.setToolTip(kaomoji["text"])
+                    button.setToolTip("<pre>" + escape(kaomoji["text"]) + "</pre>")
 
                 favorite = kaomoji.get("favorite", False)
 

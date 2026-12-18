@@ -1,4 +1,3 @@
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -44,16 +43,8 @@ def test_initial_open_activates_without_an_insertion_guard(qapp, monkeypatch):
         lambda delay, callback: callbacks.append(callback),
     )
     activation = PopupHotkeyActivation()
-    picker = SimpleNamespace(
-        session_id=1, pending_context_session_id=1,
-        backend=backend, popup_window=popup, host_window=Mock(),
-    )
-    picker._request_popup_activation = lambda session, data: (
-        PopupCoordinator._request_popup_activation(picker, session, data)
-    )
-    picker._finish_popup_activation = lambda session, data: (
-        PopupCoordinator._finish_popup_activation(picker, session, data)
-    )
+    picker = PopupCoordinator(Mock(), popup, Mock(), Mock(), Mock(), backend=backend)
+    picker.session_id = picker.pending_context_session_id = 1
     PopupCoordinator._finish_show_popup(
         picker, 1, PopupContext(target=100), False, activation,
     )

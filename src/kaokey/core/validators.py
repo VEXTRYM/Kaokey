@@ -1,3 +1,5 @@
+import csv
+
 from kaokey.config.constants import (
     MAX_KAOMOJI_LENGTH,
     MAX_TAG_LENGTH,
@@ -8,7 +10,11 @@ from kaokey.config.constants import (
 def parse_tags(
     text: str,
 ) -> list[str]:
-    tags = [clean_tag for tag in text.split(",") if (clean_tag := tag.strip())]
+    try:
+        parts = next(csv.reader([text], skipinitialspace=True, strict=True))
+    except csv.Error:
+        parts = text.split(",")
+    tags = [clean_tag for tag in parts if (clean_tag := tag.strip())]
 
     return list(dict.fromkeys(tags))
 

@@ -56,6 +56,7 @@ class _MainTagWidget(QWidget):
         style_edit_main_tag_layout(layout)
 
         tag_label = QLabel(tag)
+        tag_label.setTextFormat(Qt.TextFormat.PlainText)
 
         tag_label.setAttribute(
             Qt.WidgetAttribute.WA_TransparentForMouseEvents,

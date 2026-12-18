@@ -158,6 +158,18 @@ Libraries and exported lists use the same versioned JSON structure with
 list is represented as a library containing exactly one list. Legacy JSON
 layouts are no longer imported or migrated.
 
+Large lists are displayed in pages. Use **Previous** and **Next**, or
+**Page Up** and **Page Down** in the picker. Search covers all pages.
+When you switch lists, unsaved edits stay in the constructor as a new draft.
+Adding the draft saves it to the currently selected list.
+
+Import accepts JSON files up to 16 MiB. Export adds `.json` to the full name
+if needed and refuses to replace the working library or the bundled default.
+If the library is unreadable, choose **Retry** after repairing the file or
+**Cancel** to exit. For malformed data, **Restore Defaults** asks for
+confirmation and preserves the original as `kaomoji-backup-*.json` in the
+same directory before installing a fresh default library.
+
 ## Platform support
 
 Kaokey supports Windows and Linux X11/Wayland sessions. On X11 it registers a

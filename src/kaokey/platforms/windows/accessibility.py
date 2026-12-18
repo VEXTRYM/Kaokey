@@ -40,6 +40,9 @@ class _VariantValue(ctypes.Union):
         ("llVal", ctypes.c_longlong),
         ("dblVal", ctypes.c_double),
         ("ptr", ctypes.c_void_p),
+        # VT_RECORD stores both pvRecord and pRecInfo. This determines
+        # the union size on Win64 even when the value used is VT_I4.
+        ("record", ctypes.c_void_p * 2),
     ]
 
 

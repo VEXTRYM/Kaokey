@@ -37,12 +37,13 @@ class MainWindow(QMainWindow):
         self,
         settings: SettingsManager,
         translations: TranslationManager,
+        state: AppState | None = None,
     ) -> None:
         super().__init__()
 
         self.settings = settings
         self.translations = translations
-        self.state = AppState.load()
+        self.state = state if state is not None else AppState.load()
 
         self.tray_controller: TrayController | None = None
         self.exit_requested = False

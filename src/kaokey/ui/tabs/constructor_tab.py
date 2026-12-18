@@ -1,11 +1,13 @@
+from typing import cast
+
 from PySide6.QtCore import (
     QEvent,
-    QPointF,
     QMimeData,
+    QPointF,
     QRect,
     QRectF,
-    QTextBoundaryFinder,
     Qt,
+    QTextBoundaryFinder,
     QTimer,
     Signal,
 )
@@ -67,6 +69,8 @@ class ConstructorTab(QWidget):
         super().__init__(parent)
 
         self.categories = categories
+        self._original: KaomojiInput | None = None
+        self._initial_fields = ("", "", "")
         self.edit_mode = False
 
         # =========================
@@ -205,7 +209,7 @@ class ConstructorTab(QWidget):
             buttons: list[QPushButton] = []
 
             for index, symbol in enumerate(symbols):
-                button = QPushButton(symbol)
+                button = QPushButton(symbol.replace("&", "&&"))
 
                 button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
@@ -274,9 +278,14 @@ class ConstructorTab(QWidget):
 
         self.name_input.setText(data["name"])
 
-        self.tags_input.setText(", ".join(data["tags"]))
+        self.tags_input.setText(", ".join(
+            '"' + tag.replace('"', '""') + '"' if ',' in tag or '"' in tag else tag
+            for tag in data["tags"]
+        ))
 
         self.kaomoji_input.setPlainText(data["text"])
+        self._original = data
+        self._initial_fields = self._fields()
 
         self.clear_button.setText("Cancel")
 
@@ -292,18 +301,26 @@ class ConstructorTab(QWidget):
     # Reset
     # =============================
 
+    def _fields(self) -> tuple[str, str, str]:
+        return self.name_input.text(), self.kaomoji_input.toPlainText(), self.tags_input.text()
+
+    def has_unsaved_changes(self) -> bool:
+        return self._fields() != self._initial_fields
+
+    def keep_as_draft(self) -> None:
+        self.edit_mode = False
+        self.clear_button.setText("Clear")
+        self.submit_button.setText("Add")
+
     def reset_form(
         self,
     ) -> None:
-        self.edit_mode = False
-
+        self.keep_as_draft()
+        self._original = None
+        self._initial_fields = ("", "", "")
         self.name_input.clear()
         self.tags_input.clear()
         self.kaomoji_input.clear()
-
-        self.clear_button.setText("Clear")
-
-        self.submit_button.setText("Add")
 
         self.kaomoji_input.setFocus()
 
@@ -314,11 +331,17 @@ class ConstructorTab(QWidget):
     def request_submit(
         self,
     ) -> None:
-        data: KaomojiInput = {
-            "name": (self.name_input.text().strip()),
-            "text": (self.kaomoji_input.toPlainText().strip()),
-            "tags": parse_tags(self.tags_input.text()),
-        }
+        name, text, tags = self._fields()
+        data: KaomojiInput = {"name": name.strip(), "text": text.strip(), "tags": parse_tags(tags)}
+        # A single-line Qt editor may normalize newlines and non-breaking spaces.
+        # Keep the exact imported values for every field the user left alone.
+        if self._original is not None:
+            if name == self._initial_fields[0]:
+                data["name"] = self._original["name"]
+            if text == self._initial_fields[1]:
+                data["text"] = self._original["text"]
+            if tags == self._initial_fields[2]:
+                data["tags"] = self._original["tags"].copy()
 
         self.submit_requested.emit(data)
 
@@ -471,7 +494,7 @@ class KaomojiTextEdit(QPlainTextEdit):
             if self._preedit_text and position >= self._preedit_position
             else 0
         )
-        return self._margin - self._scroll_x + line.cursorToX(visual_position + 1)[0]
+        return self._margin - self._scroll_x + cast(tuple[float, int], line.cursorToX(visual_position + 1))[0]
 
     def _refresh_display(self) -> None:
         _, line = self._visual_layout()

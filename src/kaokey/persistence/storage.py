@@ -42,10 +42,12 @@ def create_default_data(
 
 
 def ensure_user_data_file(
-    data_path: Path = DATA_PATH,
-    default_data_path: Path = DEFAULT_DATA_PATH,
+    data_path: Path | None = None,
+    default_data_path: Path | None = None,
 ) -> None:
     """Create the writable user library without overwriting user data."""
+    data_path = data_path or DATA_PATH
+    default_data_path = default_data_path or DEFAULT_DATA_PATH
     if data_path.exists():
         return
 
@@ -58,10 +60,8 @@ def ensure_user_data_file(
     # In a packaged build it is the bundled read-only default library.
     # Copying it on first run gives a fresh installation its initial content.
     if default_data_path.exists():
-        shutil.copy2(
-            default_data_path,
-            data_path,
-        )
+        with default_data_path.open(encoding="utf-8") as seed:
+            write_library_file(validate_library_data(json.load(seed)), data_path)
         return
 
     write_library_file(
@@ -74,30 +74,27 @@ def validate_library_data(
     raw_data: object,
 ) -> KaokeyData:
     """Accept only the versioned, multi-list Kaokey JSON structure."""
-    if not isinstance(raw_data, dict):
-        raise ValueError("Invalid Kaokey library format.")
-
     if (
-        type(raw_data.get("format_version")) is not int
+        not isinstance(raw_data, dict)
+        or type(raw_data.get("format_version")) is not int
         or raw_data["format_version"] != DATA_FORMAT_VERSION
         or not isinstance(raw_data.get("active_list"), str)
         or not isinstance(raw_data.get("lists"), list)
     ):
         raise ValueError("Invalid Kaokey library format.")
 
-    for raw_list in raw_data["lists"]:
+    for list_index, raw_list in enumerate(raw_data["lists"], 1):
         if (
             not isinstance(raw_list, dict)
             or not isinstance(raw_list.get("name"), str)
             or not isinstance(raw_list.get("main_tags"), list)
             or not isinstance(raw_list.get("kaomoji"), list)
+            or not all(isinstance(tag, str) for tag in raw_list["main_tags"])
         ):
             raise ValueError("Invalid Kaokey library format.")
 
-        if not all(isinstance(tag, str) for tag in raw_list["main_tags"]):
-            raise ValueError("Invalid Kaokey library format.")
-
-        for item in raw_list["kaomoji"]:
+        _check_unicode([raw_list["name"], *raw_list["main_tags"]], f"List {list_index}")
+        for index, item in enumerate(raw_list["kaomoji"], 1):
             if (
                 not isinstance(item, dict)
                 or not isinstance(item.get("name"), str)
@@ -107,7 +104,21 @@ def validate_library_data(
             ):
                 raise ValueError("Invalid Kaokey library format.")
 
+            _check_unicode(
+                [item["name"], item["text"], *item["tags"]],
+                f"List {list_index}, kaomoji {index}",
+            )
+
+    _check_unicode([raw_data["active_list"]], "Active list")
     return cast(KaokeyData, raw_data)
+
+
+def _check_unicode(values: list[str], location: str) -> None:
+    try:
+        for value in values:
+            value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"{location} contains invalid Unicode.") from error
 
 
 def load_data(*, read_only: bool = False) -> KaokeyData:
@@ -115,8 +126,11 @@ def load_data(*, read_only: bool = False) -> KaokeyData:
         ensure_user_data_file()
     path = DATA_PATH if DATA_PATH.exists() else DEFAULT_DATA_PATH
 
-    with path.open(encoding="utf-8") as file:
-        raw_data = json.load(file)
+    try:
+        with path.open(encoding="utf-8") as file:
+            raw_data = json.load(file)
+    except RecursionError as error:
+        raise ValueError("Library JSON is nested too deeply.") from error
 
     data = validate_library_data(raw_data)
 
@@ -152,6 +166,27 @@ def load_data(*, read_only: bool = False) -> KaokeyData:
         save_data(data)
 
     return data
+
+
+def restore_default_library() -> Path:
+    """Retain the unreadable original before atomically installing a fresh seed."""
+    with DEFAULT_DATA_PATH.open(encoding="utf-8") as file:
+        seed = validate_library_data(json.load(file))
+    backup_path: Path | None = None
+    try:
+        with DATA_PATH.open("rb") as source, NamedTemporaryFile(
+            dir=DATA_PATH.parent, prefix="kaomoji-backup-", suffix=".json", delete=False,
+        ) as backup:
+            backup_path = Path(backup.name)
+            shutil.copyfileobj(source, backup)
+            backup.flush()
+            os.fsync(backup.fileno())
+    except OSError:
+        if backup_path is not None:
+            backup_path.unlink(missing_ok=True)
+        raise
+    write_library_file(seed, DATA_PATH)
+    return backup_path
 
 
 def save_data(

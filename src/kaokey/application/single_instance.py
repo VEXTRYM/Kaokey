@@ -1,4 +1,9 @@
+import os
+from hashlib import sha256
+from pathlib import Path
+
 from PySide6.QtCore import (
+    QLockFile,
     QObject,
     Signal,
 )
@@ -17,10 +22,21 @@ class SingleInstanceCoordinator(QObject):
         self,
         server_name: str,
         parent: QObject | None = None,
+        *,
+        profile: Path | None = None,
     ) -> None:
         super().__init__(parent)
 
-        self.server_name = server_name
+        if profile is None:
+            from kaokey.config.constants import USER_DATA_DIR
+
+            profile = USER_DATA_DIR
+        self.profile = profile.resolve()
+        profile_id = sha256(os.fsencode(os.path.normcase(self.profile))).hexdigest()[:24]
+        self.server_name = f"{server_name}.{profile_id}"
+        self.lock = QLockFile(str(self.profile / ".kaokey.lock"))
+        # Keep long-running tray instances locked. Qt still detects dead owners.
+        self.lock.setStaleLockTime(0)
 
         self.server = QLocalServer(self)
 
@@ -30,22 +46,30 @@ class SingleInstanceCoordinator(QObject):
         self,
     ) -> bool:
         """Return True only for the process that should keep running."""
-        if self.notify_existing_instance():
-            return False
+        self.profile.mkdir(parents=True, exist_ok=True)
+        if not self.lock.tryLock(0):
+            if self.lock.error() != QLockFile.LockError.LockFailedError:
+                raise OSError(f"Could not lock the Kaokey profile at {self.profile}.")
+            # The owner may still be setting up its activation server.
+            for _ in range(20):
+                if self.notify_existing_instance():
+                    return False
+                if self.lock.tryLock(50):
+                    break
+            else:
+                raise OSError("The Kaokey profile is already in use.")
 
-        # If a previous process crashed, a stale local-server endpoint may
-        # remain. Remove it only after we failed to connect to a live process.
         QLocalServer.removeServer(self.server_name)
-
         if self.server.listen(self.server_name):
             return True
 
-        # Another process may have won the race between our first connection
-        # attempt and listen(). Try once more before giving up.
-        if self.notify_existing_instance():
-            return False
+        self.lock.unlock()
+        raise OSError(f"Could not start Kaokey: {self.server.errorString()}")
 
-        raise RuntimeError("Could not create Kaokey " "single-instance server.")
+    def close(self) -> None:
+        if self.lock.isLocked():
+            self.server.close()
+            self.lock.unlock()
 
     def notify_existing_instance(
         self,

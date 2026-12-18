@@ -1,5 +1,6 @@
 import json
 from html import escape
+from pathlib import Path
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -12,10 +13,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from kaokey.config.constants import APPLICATION_NAME, DATA_FORMAT_VERSION, LIST_FILE_FILTER
+from kaokey.config.constants import (
+    APPLICATION_NAME,
+    DATA_FORMAT_VERSION,
+    LIST_FILE_FILTER,
+)
 from kaokey.core.library import get_active_list
-from kaokey.core.models import KaokeyData, Kaomoji
-from kaokey.persistence.list_io import export_kaomoji_list, make_export_list
+from kaokey.core.models import KaokeyData, Kaomoji, KaomojiList
+from kaokey.persistence.list_io import (
+    export_kaomoji_list,
+    export_path,
+    make_export_list,
+)
 from kaokey.platforms.share_protocol import ShareLink, valid_share_token
 from kaokey.ui.styling.style_constants import POPUP_HEIGHT, POPUP_WIDTH
 from kaokey.ui.styling.widget_styles import style_popup_layout
@@ -111,7 +120,7 @@ class DesktopShareDialog(QDialog):
 
     def save_json(self, draft: dict) -> None:
         if draft["kind"] == "list":
-            collection = draft["library"]["lists"][0]
+            collection: KaomojiList = draft["library"]["lists"][0]
         else:
             item = draft["kaomoji"]
             name = item["name"].strip() or item["text"]
@@ -123,15 +132,25 @@ class DesktopShareDialog(QDialog):
             return
 
         try:
-            export_kaomoji_list(file_path, collection)
-        except ValueError as error:
+            target = export_path(file_path)
+            # The native dialog checks only the exact filename it returns.
+            if target != Path(file_path) and target.exists():
+                answer = QMessageBox.question(
+                    self, "Replace file?", f"Replace the existing file {target}?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+            export_kaomoji_list(str(target), collection)
+        except (ValueError, OSError) as error:
             QMessageBox.warning(self, APPLICATION_NAME, str(error))
             return
         self.accept()
 
     def finish(self, reply: QNetworkReply) -> None:
         status = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-        response = bytes(reply.readAll())
+        response = bytes(reply.readAll().data())
         reply.deleteLater()
         if status == 204 and self.link is not None:
             self.accept()

@@ -8,7 +8,13 @@ from typing import Any
 from PySide6.QtCore import QObject, QTimer
 
 from kaokey.platforms.windows.insertion import (
-    DWORD, HWND, LPARAM, LRESULT, ULONG_PTR, WPARAM, INPUT_EXTRA_INFO,
+    DWORD,
+    HWND,
+    INPUT_EXTRA_INFO,
+    LPARAM,
+    LRESULT,
+    ULONG_PTR,
+    WPARAM,
     _load_user32,
 )
 
