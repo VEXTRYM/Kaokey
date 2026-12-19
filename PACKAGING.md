@@ -172,8 +172,8 @@ Test these items:
 11. **Executable metadata**
     - Right-click `dist\Kaomyon.exe` → Properties → Details.
     - Product name: `Kaomyon`
-    - Product version: `0.1.1`
-    - File version: `0.1.1.0`
+    - Product version: `0.2.0`
+    - File version: `0.2.0.0`
 
 ## Git after successful build work
 
@@ -184,8 +184,8 @@ Release preparation changes should be committed before tagging.
 After the packaged build passes the smoke test, create the release tag:
 
 ```powershell
-git tag -a v0.1.1 -m "Kaomyon v0.1.1"
-git push origin v0.1.1
+git tag -a v0.2.0 -m "Kaomyon v0.2.0"
+git push origin v0.2.0
 ```
 
 Do not tag the release until the packaged executable has passed the smoke

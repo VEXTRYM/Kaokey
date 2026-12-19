@@ -9,7 +9,7 @@ APPLICATION_ID = "io.github.VEXTRYM.Kaokey"
 APPLICATION_NAME = "Kaomyon"
 # Existing profiles, settings and Windows sign-in entries use this name.
 LEGACY_APPLICATION_NAME = "Kaokey"
-APPLICATION_VERSION = "0.1.1"
+APPLICATION_VERSION = "0.2.0"
 ORGANIZATION_NAME = LEGACY_APPLICATION_NAME
 WINDOW_TITLE = APPLICATION_NAME
 GITHUB_REPOSITORY_URL = "https://github.com/VEXTRYM/Kaokey"

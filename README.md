@@ -21,16 +21,16 @@ Kaomyon lets you quickly find kaomoji and use them in other applications.
 
 ## Download
 
-Windows builds are available from [GitHub Releases](https://github.com/VEXTRYM/Kaokey/releases).
+Download Kaomyon from [GitHub Releases](https://github.com/VEXTRYM/Kaokey/releases/latest).
 
-1. Download the Windows ZIP file for your release.
-2. Extract the archive.
-3. Run the included executable.
+* **Windows x64** — run `Kaomyon.exe` or extract the Windows ZIP and run the included executable.
+* **Linux x86-64** — install the DEB or RPM for your distribution. For a portable copy, extract the Linux `.tar.gz` and run `./Kaomyon`. Run `sh install.sh` in the extracted folder to add a per-user launcher.
 
 > [!NOTE]
 > Windows SmartScreen may show a warning because Kaomyon is currently distributed without a code-signing certificate.
 
-No Python installation is required when using the packaged Windows release.
+Both builds include Python and Qt. Linux builds require glibc 2.35 or newer.
+On Wayland, use the desktop launcher and a desktop portal with GlobalShortcuts support.
 
 ## Usage
 
