@@ -17,7 +17,7 @@ from dbus_next.signature import Variant
 from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusInterface
 
-from kaokey.config.constants import APPLICATION_ID
+from kaokey.config.constants import APPLICATION_ID, APPLICATION_NAME
 from kaokey.platforms.linux.dbus import dbus_int, read_dbus_property
 from kaokey.platforms.popup_backend import PopupHotkey
 
@@ -27,7 +27,7 @@ GLOBAL_SHORTCUTS_INTERFACE = "org.freedesktop.portal.GlobalShortcuts"
 REQUEST_INTERFACE = "org.freedesktop.portal.Request"
 HOST_REGISTRY_INTERFACE = "org.freedesktop.host.portal.Registry"
 SHORTCUT_ID = "show-popup"
-SHORTCUT_DESCRIPTION = "Open Kaokey popup"
+SHORTCUT_DESCRIPTION = f"Open {APPLICATION_NAME} popup"
 REQUEST_TIMEOUT_SECONDS = 120
 
 MODIFIER_NAMES = {"Alt": "ALT", "Ctrl": "CTRL", "Shift": "SHIFT"}
@@ -160,7 +160,7 @@ class WaylandGlobalShortcut(QObject):
             label = _bound_trigger_description(bind_results, self.label)
             if label is None:
                 raise WaylandPortalError(
-                    "The desktop did not bind the Kaokey shortcut."
+                    f"The desktop did not bind the {APPLICATION_NAME} shortcut."
                 )
 
             if not self._closed.is_set():
@@ -354,8 +354,8 @@ async def _register_host_app(bus: MessageBus) -> None:
         return
     detail = reply.body[0] if reply.body else reply.error_name
     raise WaylandPortalError(
-        "Could not register Kaokey with the desktop portal. Install "
-        f"{APPLICATION_ID}.desktop, then restart Kaokey: {detail}"
+        f"Could not register {APPLICATION_NAME} with the desktop portal. Install "
+        f"{APPLICATION_ID}.desktop, then restart {APPLICATION_NAME}: {detail}"
     )
 
 

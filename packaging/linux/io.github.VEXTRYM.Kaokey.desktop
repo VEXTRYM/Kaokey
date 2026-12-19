@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Kaokey
+Name=Kaomyon
 Comment=Kaomoji manager and picker
-Exec=kaokey %u
+Exec=kaomyon %u
 Icon=applications-utilities
 Terminal=false
 Categories=Utility;

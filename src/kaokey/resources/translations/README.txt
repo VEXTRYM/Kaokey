@@ -1,5 +1,5 @@
-Kaokey translations
-===================
+Kaomyon translations
+====================
 
 English is the source language and does not need a .qm file.
 Compiled translations belong in this directory and use this name:

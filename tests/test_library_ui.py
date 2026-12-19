@@ -12,6 +12,7 @@ from kaokey.persistence.storage import create_default_data
 from kaokey.platforms.popup_backend import UnavailablePopupBackend
 from kaokey.platforms.startup import UnavailableStartupBackend
 from kaokey.ui.coordinators import popup_coordinator, settings_coordinator
+from kaokey.ui.desktop_share_dialog import DesktopShareDialog
 from kaokey.ui.main_window import MainWindow
 from kaokey.ui.tabs.constructor_tab import ConstructorTab
 from kaokey.ui.tabs.edit_tab import EditTab
@@ -139,3 +140,17 @@ def test_large_list_search_and_tag_navigation_cross_pages(qapp):
     assert selected[0] is items[-1]
     browser.deleteLater()
     edit.deleteLater()
+
+
+def test_visible_application_name(window):
+    assert window.windowTitle() == "Kaomyon"
+    assert window.popup_window.windowTitle() == "Kaomyon picker"
+    assert window.about_tab.about_group.title() == "About Kaomyon"
+    assert window.settings_tab.startup_checkbox.text() == "Start Kaomyon with the system"
+    tray = TrayController(window)
+    assert tray.open_action.text() == "Open Kaomyon"
+    assert tray.close_action.text() == "Close Kaomyon"
+    assert tray.tray_icon.toolTip() == "Kaomyon"
+    dialog = DesktopShareDialog(window.state.data)
+    assert dialog.windowTitle() == "Kaomyon — Export"
+    dialog.deleteLater()

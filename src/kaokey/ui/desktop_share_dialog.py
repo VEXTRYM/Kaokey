@@ -126,7 +126,7 @@ class DesktopShareDialog(QDialog):
             name = item["name"].strip() or item["text"]
             collection = {"name": name, "main_tags": [], "kaomoji": [item]}
         file_path, _ = QFileDialog.getSaveFileName(
-            self, "Save Kaokey JSON", "", LIST_FILE_FILTER
+            self, f"Save {APPLICATION_NAME} JSON", "", LIST_FILE_FILTER
         )
         if not file_path:
             return
@@ -167,7 +167,7 @@ class DesktopShareDialog(QDialog):
                 if QDesktopServices.openUrl(url):
                     self.accept()
                     return
-            message = "Could not open the Kaokey website."
+            message = f"Could not open the {APPLICATION_NAME} website."
         elif status == 409:
             message = "This export link has expired or was already used. Open Share on the website again."
         elif status == 413:

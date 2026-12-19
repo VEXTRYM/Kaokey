@@ -1,6 +1,7 @@
 from collections.abc import Iterable
 from typing import Protocol, TypeVar
 
+from kaokey.config.constants import APPLICATION_NAME
 from kaokey.geometry import Rect
 from kaokey.platforms.windows.constants import (
     CARET_DIAGNOSTICS_ENABLED,
@@ -98,7 +99,7 @@ def convert_native_rect(
     if screen is None:
         if CARET_DIAGNOSTICS_ENABLED:
             print(
-                "[Kaokey coordinates] " f"no QScreen for native rect {rect}",
+                f"[{APPLICATION_NAME} coordinates] " f"no QScreen for native rect {rect}",
                 flush=True,
             )
 
@@ -119,7 +120,7 @@ def convert_native_rect(
         screen_name = name_method() if callable(name_method) else "<unknown>"
 
         print(
-            "[Kaokey coordinates] "
+            f"[{APPLICATION_NAME} coordinates] "
             f"screen={screen_name!r}, "
             f"dpr={screen.devicePixelRatio()}, "
             "qt_geometry="

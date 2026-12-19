@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 
 from kaokey.application.app_state import AppState
 from kaokey.config.constants import (
+    APPLICATION_NAME,
     DEFAULT_DATA_PATH,
     LIST_FILE_FILTER,
 )
@@ -203,7 +204,7 @@ class ListsCoordinator(QObject):
     ) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
             self.dialog_parent,
-            "Import Kaokey list",
+            f"Import {APPLICATION_NAME} list",
             "",
             LIST_FILE_FILTER,
         )

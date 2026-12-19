@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from kaokey.config.constants import (
+    APPLICATION_NAME,
     DATA_FORMAT_VERSION,
     MAX_MAIN_TAGS,
     MAX_TAG_LENGTH,
@@ -28,7 +29,7 @@ def export_path(path: str) -> Path:
         if target.resolve() == protected.resolve() or (
             target.exists() and protected.exists() and target.samefile(protected)
         ):
-            raise ValueError("Choose a different file. This is a Kaokey library.")
+            raise ValueError(f"Choose a different file. This is a {APPLICATION_NAME} library.")
     return target
 
 

@@ -162,7 +162,7 @@ def test_oversized_and_deep_files_are_rejected(tmp_path, monkeypatch):
     path = tmp_path / "input.json"
     path.write_bytes(b"[" * 5000 + b"]" * 5000)
     # Python versions differ in the maximum depth the JSON decoder accepts.
-    with pytest.raises(ValueError, match="nested|Invalid Kaokey library format"):
+    with pytest.raises(ValueError, match="nested|Invalid Kaomyon library format"):
         list_io.import_kaomoji_list(str(path))
     monkeypatch.setattr(list_io, "MAX_IMPORT_BYTES", 100)
     with pytest.raises(ValueError, match="exceeds"):

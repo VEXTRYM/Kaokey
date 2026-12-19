@@ -13,6 +13,7 @@ from PySide6.QtDBus import (
     QDBusInterface,
 )
 
+from kaokey.geometry import Rect
 from kaokey.platforms.linux.dbus import (
     A11Y_BUS_INTERFACE,
     A11Y_BUS_PATH,
@@ -20,7 +21,6 @@ from kaokey.platforms.linux.dbus import (
     call_dbus,
     unwrap_dbus_value,
 )
-from kaokey.geometry import Rect
 
 _LOG = logging.getLogger(__name__)
 
@@ -167,11 +167,6 @@ class _AtspiLibrary:
         atspi.atspi_accessible_get_text_iface.argtypes = [ctypes.c_void_p]
         atspi.atspi_accessible_get_text_iface.restype = ctypes.c_void_p
 
-        atspi.atspi_accessible_get_editable_text_iface.argtypes = [
-            ctypes.c_void_p
-        ]
-        atspi.atspi_accessible_get_editable_text_iface.restype = ctypes.c_void_p
-
         atspi.atspi_text_get_caret_offset.argtypes = [
             ctypes.c_void_p,
             ctypes.c_void_p,
@@ -198,22 +193,6 @@ class _AtspiLibrary:
         atspi.atspi_text_get_range_extents.restype = ctypes.POINTER(
             _AtspiRect
         )
-
-        atspi.atspi_editable_text_insert_text.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.c_char_p,
-            ctypes.c_int,
-            ctypes.c_void_p,
-        ]
-        atspi.atspi_editable_text_insert_text.restype = ctypes.c_int
-
-        atspi.atspi_text_set_caret_offset.argtypes = [
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.c_void_p,
-        ]
-        atspi.atspi_text_set_caret_offset.restype = ctypes.c_int
 
         self.gobject.g_object_unref.argtypes = [ctypes.c_void_p]
         self.gobject.g_object_unref.restype = None
@@ -331,12 +310,6 @@ class _AtspiLibrary:
         )
         return int(interface) if interface else None
 
-    def editable_text_interface(self, pointer: int) -> int | None:
-        interface = self.atspi.atspi_accessible_get_editable_text_iface(
-            ctypes.c_void_p(pointer)
-        )
-        return int(interface) if interface else None
-
     def caret_offset(self, text_interface: int) -> int | None:
         offset = int(
             self.atspi.atspi_text_get_caret_offset(
@@ -373,37 +346,6 @@ class _AtspiLibrary:
             None,
         )
         return self._consume_rect(result)
-
-    def insert_text(
-        self,
-        editable_interface: int,
-        position: int,
-        text: str,
-    ) -> bool:
-        encoded = text.encode("utf-8")
-
-        return bool(
-            self.atspi.atspi_editable_text_insert_text(
-                ctypes.c_void_p(editable_interface),
-                position,
-                encoded,
-                len(encoded),
-                None,
-            )
-        )
-
-    def set_caret_offset(
-        self,
-        text_interface: int,
-        offset: int,
-    ) -> bool:
-        return bool(
-            self.atspi.atspi_text_set_caret_offset(
-                ctypes.c_void_p(text_interface),
-                offset,
-                None,
-            )
-        )
 
     def _consume_rect(
         self,
@@ -770,48 +712,3 @@ class LinuxAccessibility:
                 return None
             finally:
                 library.unref(text_interface)
-
-    def insert_text(
-        self,
-        target: LinuxAccessibleTarget,
-        text: str,
-    ) -> bool:
-        """Insert text through libatspi's EditableText interface."""
-        if not text:
-            return True
-
-        library = self.library
-
-        if library is None or target.pointer <= 0:
-            return False
-
-        with _ATSPI_CALL_LOCK:
-            text_interface = library.text_interface(target.pointer)
-            editable_interface = library.editable_text_interface(target.pointer)
-
-            if text_interface is None or editable_interface is None:
-                library.unref(text_interface)
-                library.unref(editable_interface)
-                return False
-
-            try:
-                caret_offset = library.caret_offset(text_interface)
-
-                if caret_offset is None:
-                    return False
-
-                if not library.insert_text(
-                    editable_interface,
-                    caret_offset,
-                    text,
-                ):
-                    return False
-
-                library.set_caret_offset(
-                    text_interface,
-                    caret_offset + len(text),
-                )
-                return True
-            finally:
-                library.unref(text_interface)
-                library.unref(editable_interface)

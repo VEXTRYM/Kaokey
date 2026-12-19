@@ -1,10 +1,7 @@
 import logging
 import threading
 import time
-from collections.abc import (
-    Callable,
-    Sequence,
-)
+from collections.abc import Sequence
 
 from PySide6.QtCore import (
     QObject,
@@ -17,27 +14,23 @@ from PySide6.QtGui import (
     QScreen,
 )
 
-from kaokey.platforms.linux.native_accessibility import (
-    LinuxAccessibility,
-    LinuxAccessibleTarget,
-)
+from kaokey.geometry import Rect
 from kaokey.platforms.linux.dbus import ensure_accessibility_enabled
+from kaokey.platforms.linux.native_accessibility import LinuxAccessibility
 from kaokey.platforms.popup_backend import (
     PopupCapabilities,
     PopupContext,
     PopupContextCallback,
-    PopupInsertionResult,
     UnavailablePopupBackend,
 )
-from kaokey.geometry import Rect
 
 _LOG = logging.getLogger(__name__)
 
 
 class LinuxPopupBackendBase(UnavailablePopupBackend):
-    """Popup services shared by X11 and Wayland backends."""
+    """Read the caret position for popup placement without retaining a target."""
 
-    _context_captured = Signal(int, object, object)
+    _context_captured = Signal(int, object)
 
     def __init__(
         self,
@@ -73,14 +66,9 @@ class LinuxPopupBackendBase(UnavailablePopupBackend):
     def capabilities(
         self,
     ) -> PopupCapabilities:
-        accessibility_available = self._accessibility_available
-
         return PopupCapabilities(
-            hotkey=False,
-            target_capture=accessibility_available,
-            caret_positioning=accessibility_available,
+            caret_positioning=self._accessibility_available,
             window_positioning=True,
-            text_insertion=accessibility_available,
         )
 
     def capture_context(
@@ -89,17 +77,9 @@ class LinuxPopupBackendBase(UnavailablePopupBackend):
         *,
         process_id: int | None = None,
     ) -> PopupContext:
-        target = self.accessibility.capture_target(process_id=process_id)
-
-        if target is None:
-            return PopupContext(target=None)
-
-        caret_rect = self.accessibility.caret_rect(
-            target
-        )
-
+        caret_rect = _capture_caret(self.accessibility, process_id)
         return PopupContext(
-            target=target,
+            target=None,
             caret_rect=caret_rect,
             fallback_screen=_screen_for_rect(
                 caret_rect,
@@ -143,36 +123,23 @@ class LinuxPopupBackendBase(UnavailablePopupBackend):
         process_id: int | None = None,
     ) -> None:
         accessibility = LinuxAccessibility()
-        target: LinuxAccessibleTarget | None = None
         caret_rect: Rect | None = None
         started = time.monotonic()
 
         try:
-            target = accessibility.capture_target(process_id=process_id)
-
-            if target is not None:
-                caret_rect = accessibility.caret_rect(target)
+            caret_rect = _capture_caret(accessibility, process_id)
         except Exception:  # noqa: BLE001 - external provider may fail unpredictably
             _LOG.debug("Caret capture failed", exc_info=True)
-            # The UI has a bounded timeout and a clipboard fallback. Treat a
-            # broken accessibility provider the same as unavailable AT-SPI.
-            target = None
-            caret_rect = None
         finally:
             accessibility.close()
             _LOG.debug("Caret capture took %.0f ms; rect=%s", (time.monotonic() - started) * 1000, caret_rect)
 
-        self._context_captured.emit(
-            serial,
-            target,
-            caret_rect,
-        )
+        self._context_captured.emit(serial, caret_rect)
 
-    @Slot(int, object, object)
+    @Slot(int, object)
     def _finish_context_capture(
         self,
         serial: int,
-        target: LinuxAccessibleTarget | None,
         caret_rect: Rect | None,
     ) -> None:
         request = self._context_capture_request
@@ -186,7 +153,7 @@ class LinuxPopupBackendBase(UnavailablePopupBackend):
 
         callback(
             PopupContext(
-                target=target,
+                target=None,
                 caret_rect=caret_rect,
                 fallback_screen=_screen_for_rect(
                     caret_rect,
@@ -195,30 +162,15 @@ class LinuxPopupBackendBase(UnavailablePopupBackend):
             )
         )
 
-    def insert_text(
-        self,
-        target: object,
-        text: str,
-        *,
-        before_focus_transfer: Callable[[], None],
-    ) -> PopupInsertionResult:
-        del before_focus_transfer
 
-        if not isinstance(
-            target,
-            LinuxAccessibleTarget,
-        ):
-            return PopupInsertionResult(
-                inserted=False
-            )
-
-        return PopupInsertionResult(
-            inserted=self.accessibility.insert_text(
-                target,
-                text,
-            ),
-            focus_transferred=False,
-        )
+def _capture_caret(accessibility: LinuxAccessibility, process_id: int | None) -> Rect | None:
+    target = accessibility.capture_target(process_id=process_id)
+    if target is None:
+        return None
+    try:
+        return accessibility.caret_rect(target)
+    finally:
+        target.close()
 
 
 def _screen_for_rect(

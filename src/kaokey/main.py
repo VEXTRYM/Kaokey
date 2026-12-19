@@ -42,7 +42,7 @@ def load_startup_state() -> AppState | None:
             if isinstance(error, (ValueError, RecursionError)) and DATA_PATH.is_file():
                 options |= buttons.RestoreDefaults
             choice = QMessageBox.critical(
-                None, "Could not open the Kaokey library",
+                None, f"Could not open the {APPLICATION_NAME} library",
                 f"{DATA_PATH}\n\n{error}", options, buttons.Cancel,
             )
         if choice == buttons.Retry:
@@ -70,6 +70,7 @@ def main() -> None:
 
     app.setOrganizationName(ORGANIZATION_NAME)
     app.setApplicationName(APPLICATION_NAME)
+    app.setApplicationDisplayName(APPLICATION_NAME)
     app.setDesktopFileName(APPLICATION_ID)
 
     app_icon = QIcon(str(ICON_PATH))
@@ -93,7 +94,7 @@ def main() -> None:
             data = load_data(read_only=True)
         except (OSError, ValueError, RecursionError):
             logging.getLogger(__name__).exception("Could not read the library for desktop share")
-            QMessageBox.warning(None, APPLICATION_NAME, "Could not open the Kaokey library.")
+            QMessageBox.warning(None, APPLICATION_NAME, f"Could not open the {APPLICATION_NAME} library.")
             return
         app.setStyle(KaokeyStyle(app.style()))
         app.setFont(font_with_unicode_fallbacks(app.font()))
@@ -103,7 +104,7 @@ def main() -> None:
     try:
         register_windows_handler()
     except OSError:
-        logging.getLogger(__name__).exception("Could not register the Kaokey link handler")
+        logging.getLogger(__name__).exception("Could not register the %s link handler", APPLICATION_NAME)
 
     try:
         single_instance = SingleInstanceCoordinator(SINGLE_INSTANCE_SERVER_NAME)

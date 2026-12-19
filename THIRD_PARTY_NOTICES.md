@@ -1,12 +1,12 @@
 # Third-Party Notices
 
-Kaokey includes and redistributes third-party open-source software.
+Kaomyon includes and redistributes third-party open-source software.
 
 ## Qt and Qt for Python
 
-Kaokey uses Qt 6.11.2 and Qt for Python / PySide6 6.11.2, including Shiboken6.
+Kaomyon uses Qt 6.11.2 and Qt for Python / PySide6 6.11.2, including Shiboken6.
 
-These components are distributed under their respective open-source license terms. Kaokey itself is distributed under the GNU General Public License version 3 only (GPL-3.0-only).
+These components are distributed under their respective open-source license terms. Kaomyon itself is distributed under the GNU General Public License version 3 only (GPL-3.0-only).
 
 The corresponding upstream source releases are:
 
@@ -20,10 +20,10 @@ Qt contains third-party components distributed under additional open-source lice
 
 ## Noto fonts
 
-Kaokey redistributes bundled Noto font files under the SIL Open Font License
+Kaomyon redistributes bundled Noto font files under the SIL Open Font License
 1.1 (`OFL-1.1`). The fonts and their license texts are included in source
-packages and in the Windows executable's bundled resources. The font license
-applies to the font files; Kaokey's own code remains `GPL-3.0-only`.
+packages and in the Windows and Linux executables' bundled resources. The font license
+applies to the font files; Kaomyon's own code remains `GPL-3.0-only`.
 
 | Bundled fonts | Upstream source | Full license text |
 | --- | --- | --- |
@@ -46,25 +46,25 @@ dbus-next is distributed under the MIT license. See
 
 ## Python
 
-Kaokey includes the CPython 3.14 runtime.
+Kaomyon includes the CPython 3.14 runtime.
 
 Python is distributed under the Python Software Foundation License Version 2 and other applicable licenses for incorporated software.
 
 ## OpenSSL
 
-Kaokey includes OpenSSL 3.x libraries.
+Kaomyon includes OpenSSL 3.x libraries.
 
 OpenSSL 3.x is distributed under the Apache License 2.0.
 
 ## libffi
 
-Kaokey includes libffi.
+Kaomyon includes libffi.
 
 libffi is distributed under its own permissive open-source license.
 
-## Kaokey
+## Kaomyon
 
-Kaokey is licensed under the GNU General Public License version 3 only.
+Kaomyon is licensed under the GNU General Public License version 3 only.
 
 Copyright © 2026 VEXTRYM.
 

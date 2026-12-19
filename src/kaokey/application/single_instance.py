@@ -12,6 +12,8 @@ from PySide6.QtNetwork import (
     QLocalSocket,
 )
 
+from kaokey.config.constants import APPLICATION_NAME, USER_DATA_DIR
+
 LOCAL_CONNECTION_TIMEOUT_MS = 250
 
 
@@ -28,8 +30,6 @@ class SingleInstanceCoordinator(QObject):
         super().__init__(parent)
 
         if profile is None:
-            from kaokey.config.constants import USER_DATA_DIR
-
             profile = USER_DATA_DIR
         self.profile = profile.resolve()
         profile_id = sha256(os.fsencode(os.path.normcase(self.profile))).hexdigest()[:24]
@@ -49,7 +49,7 @@ class SingleInstanceCoordinator(QObject):
         self.profile.mkdir(parents=True, exist_ok=True)
         if not self.lock.tryLock(0):
             if self.lock.error() != QLockFile.LockError.LockFailedError:
-                raise OSError(f"Could not lock the Kaokey profile at {self.profile}.")
+                raise OSError(f"Could not lock the {APPLICATION_NAME} profile at {self.profile}.")
             # The owner may still be setting up its activation server.
             for _ in range(20):
                 if self.notify_existing_instance():
@@ -57,14 +57,14 @@ class SingleInstanceCoordinator(QObject):
                 if self.lock.tryLock(50):
                     break
             else:
-                raise OSError("The Kaokey profile is already in use.")
+                raise OSError(f"The {APPLICATION_NAME} profile is already in use.")
 
         QLocalServer.removeServer(self.server_name)
         if self.server.listen(self.server_name):
             return True
 
         self.lock.unlock()
-        raise OSError(f"Could not start Kaokey: {self.server.errorString()}")
+        raise OSError(f"Could not start {APPLICATION_NAME}: {self.server.errorString()}")
 
     def close(self) -> None:
         if self.lock.isLocked():

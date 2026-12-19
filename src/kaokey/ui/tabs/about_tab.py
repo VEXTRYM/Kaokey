@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
 )
 
 from kaokey.config.constants import (
+    APPLICATION_NAME,
     APPLICATION_VERSION,
     GITHUB_REPOSITORY_URL,
 )
@@ -98,7 +99,7 @@ class AboutTab(QWidget):
     def retranslate_ui(
         self,
     ) -> None:
-        self.about_group.setTitle(self.tr("About"))
+        self.about_group.setTitle(self.tr("About {name}").format(name=APPLICATION_NAME))
 
         self.version_label.setText(
             self.tr("Version {version}").format(

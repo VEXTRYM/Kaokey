@@ -4,7 +4,6 @@ import ctypes
 import os
 import tempfile
 import unittest
-from contextlib import nullcontext
 from typing import Any, cast
 from unittest.mock import Mock, patch
 
@@ -24,10 +23,12 @@ from kaokey.platforms.linux.native_accessibility import (
 )
 from kaokey.platforms.linux.x11 import hotkey, popup_backend
 from kaokey.platforms.linux.x11.coordinates import native_rect_to_qt
-from kaokey.platforms.linux.x11.desktop import X11Desktop, X11Target
-from kaokey.platforms.linux.x11.xlib import KEY_PRESS, KEY_RELEASE, WINDOW, XEvent
+from kaokey.platforms.linux.x11.desktop import X11Desktop
+from kaokey.platforms.linux.x11.xlib import KEY_PRESS, KEY_RELEASE, XEvent
 from kaokey.platforms.popup_backend import (
-    PopupContext, PopupHotkeyActivation, PopupInsertionResult,
+    PopupContext,
+    PopupHotkeyActivation,
+    PopupInsertionResult,
 )
 from kaokey.ui.popup.popup_positioning import Rect
 from kaokey.ui.popup.popup_window import PopupWindow
@@ -233,11 +234,9 @@ class GuiTests(unittest.TestCase):
 
     def setUp(self):
         self.desktop = Mock()
-        self.desktop.xtest = Mock()
         self.desktop.active_window.return_value = 123
         self.desktop.window_process_id.return_value = 2000
         self.desktop.pointer_rect.return_value = Rect(450, 300, 1, 1)
-        self.desktop.paste_text.return_value = True
         self.accessibility = Mock(available=False)
         with (
             patch.object(popup_backend, "X11Desktop", return_value=self.desktop),
@@ -249,7 +248,7 @@ class GuiTests(unittest.TestCase):
     def tearDown(self):
         self.backend.clear_hotkey()
 
-    def test_native_target_survives_accessibility_timeout_and_ignores_late_reply(self):
+    def test_pointer_fallback_on_accessibility_timeout_ignores_late_reply(self):
         timers = []
         contexts = []
         with (
@@ -261,7 +260,7 @@ class GuiTests(unittest.TestCase):
             self.desktop.active_window.assert_called_once()
             self.assertLess(timers[0][0], 500)
             timers[0][1]()
-            self.assertEqual(contexts, [PopupContext(X11Target(123), Rect(450, 300, 1, 1))])
+            self.assertEqual(contexts, [PopupContext(None, Rect(450, 300, 1, 1))])
             capture.call_args.args[1](PopupContext(None, Rect(10, 20, 1, 15)))
             self.assertEqual(len(contexts), 1)
 
@@ -275,81 +274,37 @@ class GuiTests(unittest.TestCase):
             capture.call_args.args[1](PopupContext(None, Rect(10, 20, 1, 15)))
         self.assertEqual(contexts[0].caret_rect, Rect(10, 20, 1, 15))
 
-    def test_insertion_works_without_accessible_text_field(self):
-        before_transfer = Mock()
-        result = self.backend.insert_text(X11Target(123), "(◕‿◕) ", before_focus_transfer=before_transfer)
-        self.assertEqual(result, PopupInsertionResult(True, True))
-        self.desktop.paste_text.assert_called_once_with(123, "(◕‿◕) ", before_transfer)
-        self.accessibility.insert_text.assert_not_called()
+    def test_caret_capture_releases_accessible_and_keeps_no_target(self):
+        self.accessibility.caret_rect.return_value = Rect(10, 20, 1, 15)
+        context = self.backend.capture_context([])
+        self.assertEqual(context, PopupContext(None, Rect(10, 20, 1, 15)))
+        self.accessibility.capture_target.assert_called_once_with(process_id=2000)
+        self.accessibility.capture_target.return_value.close.assert_called_once_with()
 
-    def test_failed_focus_does_not_claim_insertion(self):
-        self.desktop.paste_text.return_value = False
-        result = self.backend.insert_text(X11Target(123), "x", before_focus_transfer=Mock())
+    def test_worker_releases_accessible_even_if_caret_lookup_fails(self):
+        self.accessibility.caret_rect.side_effect = OSError
+        with (
+            patch.object(common_popup_backend, "LinuxAccessibility", return_value=self.accessibility),
+            patch.object(self.backend, "_context_captured") as captured,
+        ):
+            self.backend._capture_context_worker(1, 2000)
+        captured.emit.assert_called_once_with(1, None)
+        self.accessibility.capture_target.return_value.close.assert_called_once_with()
+
+    def test_accessibility_cannot_enable_insertion_or_focus_transfer(self):
+        self.backend._accessibility_available = True
+        self.assertFalse(self.backend.capabilities.target_capture)
+        self.assertFalse(self.backend.capabilities.text_insertion)
+        before_transfer = Mock()
+        result = self.backend.insert_text(object(), "test", before_focus_transfer=before_transfer)
         self.assertEqual(result, PopupInsertionResult(False))
-
-    def test_changed_target_is_detected_before_popup_refocus(self):
-        self.desktop.target_still_active.return_value = False
-        self.assertFalse(self.backend.target_still_active(X11Target(123)))
-
-    def test_popup_refocus_uses_a_fresh_native_activation(self):
-        self.assertTrue(self.backend.request_popup_activation(456, PopupHotkeyActivation()))
-        self.desktop.request_window_activation.assert_called_once_with(456, None)
-
-    def paste_desktop(self):
-        desktop = cast(Any, X11Desktop.__new__(X11Desktop))
-        desktop.connection = Mock()
-        codes = {"Shift_L": 50, "Insert": 118}
-        desktop.connection.keysym_keycode.side_effect = lambda name: codes.get(name, 0)
-        desktop.connection.key_is_pressed.return_value = False
-        desktop.xtest = Mock()
-        desktop.xtest.XTestFakeKeyEvent.return_value = 1
-        desktop._checked = nullcontext
-        desktop.server_timestamp = Mock(return_value=456)
-        desktop.target_still_active = Mock(return_value=True)
-        desktop._focus_belongs_to = Mock(return_value=True)
-        return desktop
-
-    def test_paste_transfers_unicode_and_releases_every_synthetic_key(self):
-        desktop = self.paste_desktop()
-        before_transfer = Mock()
-        text = "(ﾉ◕ヮ◕)ﾉ*:･ﾟ✧ 😀 "
-        self.assertTrue(desktop.paste_text(123, text, before_transfer))
-        before_transfer.assert_called_once()
-        desktop.connection.request_window_activation.assert_called_once_with(123, 456)
-        events = [(call.args[1], call.args[2]) for call in desktop.xtest.XTestFakeKeyEvent.call_args_list]
-        self.assertEqual(events, [(50, 1), (118, 1), (118, 0), (50, 0)])
-        self.assertEqual(self.app.clipboard().text(), text)
-
-    def test_paste_never_types_into_unrelated_window(self):
-        desktop = self.paste_desktop()
-        desktop.target_still_active.return_value = False
-        clock = iter(index / 5 for index in range(100))
-        with (
-            patch("kaokey.platforms.linux.x11.desktop.time.monotonic", side_effect=lambda: next(clock)),
-            patch("kaokey.platforms.linux.x11.desktop.time.sleep"),
-        ):
-            self.assertFalse(desktop.paste_text(123, "x", Mock()))
-        desktop.xtest.XTestFakeKeyEvent.assert_not_called()
-
-    def test_held_modifiers_prevent_paste(self):
-        desktop = self.paste_desktop()
-        desktop.connection.key_is_pressed.return_value = True
-        before_transfer = Mock()
-        clock = iter(index / 5 for index in range(100))
-        with (
-            patch("kaokey.platforms.linux.x11.desktop.time.monotonic", side_effect=lambda: next(clock)),
-            patch("kaokey.platforms.linux.x11.desktop.time.sleep"),
-        ):
-            self.assertFalse(desktop.paste_text(123, "x", before_transfer))
-        desktop.xtest.XTestFakeKeyEvent.assert_not_called()
+        self.accessibility.insert_text.assert_not_called()
+        self.desktop.request_window_activation.assert_not_called()
         before_transfer.assert_not_called()
 
-    def test_partial_key_failure_still_releases_shift(self):
-        desktop = self.paste_desktop()
-        desktop.xtest.XTestFakeKeyEvent.side_effect = [1, 0, 1]
-        self.assertFalse(desktop.paste_text(123, "x", Mock()))
-        events = [(call.args[1], call.args[2]) for call in desktop.xtest.XTestFakeKeyEvent.call_args_list]
-        self.assertEqual(events, [(50, 1), (118, 1), (50, 0)])
+    def test_popup_uses_a_fresh_native_activation(self):
+        self.assertTrue(self.backend.request_popup_activation(456, PopupHotkeyActivation()))
+        self.desktop.request_window_activation.assert_called_once_with(456, None)
 
     def native_hotkey(self):
         read_fd, write_fd = os.pipe()
@@ -420,22 +375,6 @@ class NativeWindowTests(unittest.TestCase):
         desktop.connection.x11.lib.XWindowEvent.side_effect = property_event
         self.assertEqual(desktop.server_timestamp(), 987654)
         desktop.connection.x11.lib.XChangeProperty.assert_called_once()
-
-    def test_focus_in_a_child_window_is_accepted(self):
-        desktop = cast(Any, X11Desktop.__new__(X11Desktop))
-        desktop.connection = Mock(root_window=1)
-
-        def input_focus(display, focus, revert):
-            ctypes.cast(focus, ctypes.POINTER(WINDOW)).contents.value = 124
-
-        def query_tree(display, window, root, parent, children, count):
-            ctypes.cast(parent, ctypes.POINTER(WINDOW)).contents.value = 123
-            return 1
-
-        desktop.connection.x11.lib.XGetInputFocus.side_effect = input_focus
-        desktop.connection.x11.lib.XQueryTree.side_effect = query_tree
-        self.assertTrue(desktop._focus_belongs_to(123))
-        self.assertFalse(desktop._focus_belongs_to(999))
 
 
 class PopupPlacementTests(unittest.TestCase):

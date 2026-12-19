@@ -1,17 +1,17 @@
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QScreen
 
 from kaokey.config.popup_constants import POPUP_CONTEXT_CAPTURE_TIMEOUT_MS
+from kaokey.geometry import Rect
 from kaokey.platforms.linux.common_popup_backend import (
     LinuxPopupBackendBase,
 )
-from kaokey.platforms.linux.native_accessibility import LinuxAccessibleTarget
 from kaokey.platforms.linux.x11.coordinates import native_rect_to_qt
-from kaokey.platforms.linux.x11.desktop import X11Desktop, X11Target
+from kaokey.platforms.linux.x11.desktop import X11Desktop
 from kaokey.platforms.linux.x11.hotkey import (
     X11GlobalHotkey,
     X11HotkeyError,
@@ -27,9 +27,7 @@ from kaokey.platforms.popup_backend import (
     PopupHotkeyRegistrationCallback,
     PopupHotkeyRegistrationError,
     PopupHotkeyRegistrationErrorCallback,
-    PopupInsertionResult,
 )
-from kaokey.geometry import Rect
 
 _LOG = logging.getLogger(__name__)
 
@@ -40,7 +38,7 @@ class X11Activation:
 
 
 class X11PopupBackend(LinuxPopupBackendBase):
-    """X11 hotkeys, caret positioning, and foreground-window paste."""
+    """X11 hotkeys and caret or pointer positioning for the clipboard picker."""
 
     def __init__(
         self,
@@ -67,13 +65,9 @@ class X11PopupBackend(LinuxPopupBackendBase):
 
         return PopupCapabilities(
             hotkey=self._hotkey_available,
-            target_capture=self._desktop is not None or common.target_capture,
             caret_positioning=self._desktop is not None or common.caret_positioning,
             window_positioning=common.window_positioning,
             reposition_after_show=True,
-            text_insertion=(
-                self._desktop is not None and self._desktop.xtest is not None
-            ) or common.text_insertion,
         )
 
     def _native_context(self) -> tuple[int | None, Rect | None, int | None]:
@@ -89,7 +83,6 @@ class X11PopupBackend(LinuxPopupBackendBase):
     def _merge_context(
         self,
         context: PopupContext,
-        window: int | None,
         pointer: Rect | None,
         screens: Sequence[QScreen],
     ) -> PopupContext:
@@ -103,13 +96,7 @@ class X11PopupBackend(LinuxPopupBackendBase):
             context.caret_rect,
             rect,
         )
-        target = context.target
-        if window is not None:
-            target = X11Target(
-                window,
-                target if isinstance(target, LinuxAccessibleTarget) else None,
-            )
-        return PopupContext(target=target, caret_rect=rect, fallback_screen=screen)
+        return PopupContext(target=None, caret_rect=rect, fallback_screen=screen)
 
     def capture_context(
         self,
@@ -117,9 +104,9 @@ class X11PopupBackend(LinuxPopupBackendBase):
         *,
         process_id: int | None = None,
     ) -> PopupContext:
-        window, pointer, native_process_id = self._native_context()
+        _, pointer, native_process_id = self._native_context()
         context = super().capture_context(screens, process_id=native_process_id or process_id)
-        return self._merge_context(context, window, pointer, screens)
+        return self._merge_context(context, pointer, screens)
 
     def capture_context_async(
         self,
@@ -128,9 +115,8 @@ class X11PopupBackend(LinuxPopupBackendBase):
         *,
         process_id: int | None = None,
     ) -> None:
-        # Capture the native target BEFORE a worker or the popup can change
-        # focus. Even a hung AT-SPI provider must leave insertion usable.
-        window, pointer, native_process_id = self._native_context()
+        # Keep the pointer position as a fallback if AT-SPI times out.
+        _, pointer, native_process_id = self._native_context()
         completed = False
 
         def finish(context: PopupContext) -> None:
@@ -138,33 +124,13 @@ class X11PopupBackend(LinuxPopupBackendBase):
             if completed:
                 return
             completed = True
-            callback(self._merge_context(context, window, pointer, screens))
+            callback(self._merge_context(context, pointer, screens))
 
         QTimer.singleShot(
             max(0, POPUP_CONTEXT_CAPTURE_TIMEOUT_MS - 100),
             lambda: finish(PopupContext(target=None)),
         )
         super().capture_context_async(screens, finish, process_id=native_process_id or process_id)
-
-    def insert_text(
-        self,
-        target: object,
-        text: str,
-        *,
-        before_focus_transfer: Callable[[], None],
-    ) -> PopupInsertionResult:
-        if isinstance(target, X11Target):
-            desktop = self._desktop
-            if desktop is not None and desktop.xtest is not None:
-                inserted = desktop.paste_text(target.window_id, text, before_focus_transfer)
-                return PopupInsertionResult(inserted=inserted, focus_transferred=inserted)
-            target = target.accessible
-        return super().insert_text(target, text, before_focus_transfer=before_focus_transfer)
-
-    def target_still_active(self, target: object) -> bool:
-        if isinstance(target, X11Target):
-            return self._desktop is not None and self._desktop.target_still_active(target.window_id)
-        return super().target_still_active(target)
 
     @property
     def active_hotkey(

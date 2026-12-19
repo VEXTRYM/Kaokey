@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon,
 )
 
+from kaokey.config.constants import APPLICATION_NAME
+
 
 class TrayController(QObject):
     open_requested = Signal()
@@ -101,15 +103,15 @@ class TrayController(QObject):
         self.open_action.setText(
             translate(
                 "TrayController",
-                "Open Kaokey",
-            )
+                "Open {name}",
+            ).format(name=APPLICATION_NAME)
         )
 
         self.close_action.setText(
             translate(
                 "TrayController",
-                "Close Kaokey",
-            )
+                "Close {name}",
+            ).format(name=APPLICATION_NAME)
         )
 
         self.settings_action.setText(
@@ -119,7 +121,7 @@ class TrayController(QObject):
             )
         )
 
-        self.tray_icon.setToolTip("Kaokey")
+        self.tray_icon.setToolTip(APPLICATION_NAME)
 
     def on_activated(
         self,

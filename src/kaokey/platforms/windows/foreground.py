@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
+from kaokey.config.constants import APPLICATION_NAME
 from kaokey.geometry import Rect
 from kaokey.platforms.windows.accessibility import (
     get_accessible_caret_rect,
@@ -79,7 +80,7 @@ def capture_foreground_context(*, native_only: bool = False) -> WindowsForegroun
     if not hwnd:
         if CARET_DIAGNOSTICS_ENABLED:
             print(
-                "\n[Kaokey caret diagnostics]\n"
+                f"\n[{APPLICATION_NAME} caret diagnostics]\n"
                 "foreground hwnd: None\n"
                 "No foreground window.",
                 flush=True,
@@ -280,7 +281,7 @@ def _print_caret_diagnostics(
 
     lines = [
         "",
-        "[Kaokey caret diagnostics]",
+        f"[{APPLICATION_NAME} caret diagnostics]",
         f"foreground hwnd: {_format_handle(window_handle)}",
         f"focus hwnd:      {_format_handle(focus_handle)}",
         f"caret hwnd:      {_format_handle(caret_handle)}",

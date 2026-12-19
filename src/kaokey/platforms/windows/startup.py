@@ -5,6 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from kaokey.config.constants import APPLICATION_NAME, LEGACY_APPLICATION_NAME
 from kaokey.platforms.startup import STARTUP_LAUNCH_ARGUMENT
 
 STARTUP_REGISTRY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -160,48 +161,26 @@ def startup_shortcut_path(
     return startup_folder() / f"{app_name}.lnk"
 
 
-def is_startup_enabled(
-    app_name: str,
-) -> bool:
+def _startup_names(app_name: str) -> tuple[str, ...]:
+    if app_name == APPLICATION_NAME:
+        return app_name, LEGACY_APPLICATION_NAME
+    return (app_name,)
+
+
+def is_startup_enabled(app_name: str) -> bool:
     if sys.platform != "win32":
         return False
 
-    if startup_shortcut_path(app_name).exists():
-        return True
-
-    return _legacy_registry_entry_exists(app_name)
-
-
-def migrate_legacy_startup_entry(
-    app_name: str,
-    icon_path: Path,
-) -> None:
-    """Move the old Run-registry startup entry to a named .lnk shortcut."""
-    if sys.platform != "win32":
-        return
-
-    shortcut_path = startup_shortcut_path(app_name)
-
-    if shortcut_path.exists():
-        # Refresh an existing shortcut too. During development the startup
-        # command can evolve between stages (for example adding --startup).
-        _create_startup_shortcut(
-            app_name,
-            icon_path,
-        )
-
-        _delete_legacy_registry_entry(app_name)
-        return
-
-    if not _legacy_registry_entry_exists(app_name):
-        return
-
-    _create_startup_shortcut(
-        app_name,
-        icon_path,
+    return any(
+        startup_shortcut_path(name).exists() or _legacy_registry_entry_exists(name)
+        for name in _startup_names(app_name)
     )
 
-    _delete_legacy_registry_entry(app_name)
+
+def migrate_legacy_startup_entry(app_name: str, icon_path: Path) -> None:
+    """Refresh existing shortcuts without enabling startup for new profiles."""
+    if is_startup_enabled(app_name):
+        set_startup_enabled(app_name, True, icon_path)
 
 
 def set_startup_enabled(
@@ -210,29 +189,16 @@ def set_startup_enabled(
     icon_path: Path,
 ) -> None:
     if sys.platform != "win32":
-        raise RuntimeError(
-            "Windows startup integration " "is only available on Windows."
-        )
-
-    shortcut_path = startup_shortcut_path(app_name)
+        raise RuntimeError("Windows startup integration is only available on Windows.")
 
     if enabled:
-        _create_startup_shortcut(
-            app_name,
-            icon_path,
-        )
+        # This verifies the replacement exists before we remove the old entry.
+        _create_startup_shortcut(app_name, icon_path)
 
-        _delete_legacy_registry_entry(app_name)
-
-        return
-
-    try:
-        shortcut_path.unlink()
-
-    except FileNotFoundError:
-        pass
-
-    _delete_legacy_registry_entry(app_name)
+    for name in _startup_names(app_name):
+        if not enabled or name != app_name:
+            startup_shortcut_path(name).unlink(missing_ok=True)
+        _delete_legacy_registry_entry(name)
 
 
 class WindowsStartupBackend:

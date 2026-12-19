@@ -1,13 +1,13 @@
-# Kaokey
+# Kaomyon
 
 **A fast kaomoji picker for Windows and Linux.**
 
-Kaokey lets you quickly find and insert kaomoji into the application you're currently using.
+Kaomyon lets you quickly find kaomoji and use them in other applications.
 
 ## Features
 
-* **Global popup hotkey** — open Kaokey from almost anywhere with `Alt+K`
-* **Quick insertion** — insert the selected kaomoji into the active application
+* **Global popup hotkey** — open Kaomyon from almost anywhere with `Alt+K`
+* **Quick selection** — insert into the active application on Windows or copy to the clipboard on Linux
 * **Caret-aware popup** — the popup tries to appear near the current text cursor
 * **Kaomoji library** — browse and manage your collection
 * **Custom lists** — organize kaomoji into separate lists
@@ -16,47 +16,47 @@ Kaokey lets you quickly find and insert kaomoji into the application you're curr
 * **Text ench** — create up to 16 copyable Unicode character styles from your text
 * **Bundled Unicode fonts** — Noto fonts cover many scripts, symbols, CJK, and emoji, with system font fallback
 * **Configurable hotkey** — change the popup shortcut in Settings
-* **System tray support** — keep Kaokey running without keeping the main window open
-* **Start with your desktop** — optionally launch Kaokey automatically
+* **System tray support** — keep Kaomyon running without keeping the main window open
+* **Start with your desktop** — optionally launch Kaomyon automatically
 
 ## Download
 
 Windows builds are available from [GitHub Releases](https://github.com/VEXTRYM/Kaokey/releases).
 
-1. Download `Kaokey-v0.1.1-win64.zip`
-2. Extract the archive
-3. Run `Kaokey.exe`
+1. Download the Windows ZIP file for your release.
+2. Extract the archive.
+3. Run the included executable.
 
 > [!NOTE]
-> Windows SmartScreen may show a warning because Kaokey is currently distributed without a code-signing certificate.
+> Windows SmartScreen may show a warning because Kaomyon is currently distributed without a code-signing certificate.
 
 No Python installation is required when using the packaged Windows release.
 
 ## Usage
 
-1. Start Kaokey.
+1. Start Kaomyon.
 2. Focus a text field in another application.
 3. Press `Alt+K`.
 4. Select a kaomoji.
-5. Kaokey inserts it into the active application.
+5. On Windows, Kaomyon inserts it into the active application. On Linux, paste it from the clipboard when ready.
 
 The default `Alt+K` shortcut can be changed in **Settings**.
 
 For fancy text, open **Text ench**, enter text, press **Enchance**, then use
 **Copy** beside the version you want. This generator runs locally.
 
-Kaokey can also remain minimized to the system tray and start automatically
+Kaomyon can also remain minimized to the system tray and start automatically
 with your desktop session.
 
 ## Running from source
 
-Kaokey is written in Python using PySide6 and Qt.
+Kaomyon is written in Python using PySide6 and Qt.
 
 Clone the repository:
 
 ```sh
-git clone https://github.com/VEXTRYM/Kaokey.git
-cd Kaokey
+git clone https://github.com/VEXTRYM/Kaokey.git Kaomyon
+cd Kaomyon
 ```
 
 Create and activate a virtual environment:
@@ -73,15 +73,14 @@ Install the dependencies:
 python -m pip install -e .
 ```
 
-Run Kaokey:
+Run Kaomyon:
 
 ```sh
-kaokey
+kaomyon
 ```
 
 On Linux, install your distribution's Qt display plugin dependencies.
-X11 also needs `libX11` for the global shortcut, `libXtst` for automatic paste,
-and `libatspi` for caret detection and accessibility insertion.
+X11 uses `libX11` for the global shortcut and `libatspi` for caret detection.
 Wayland uses the desktop's **GlobalShortcuts portal**, which requires
 `xdg-desktop-portal` and a portal backend that implements that interface.
 
@@ -89,25 +88,25 @@ For Debian 13 with an X11 desktop such as XFCE, install the runtime libraries
 before following the virtual environment instructions above:
 
 ```sh
-sudo apt install python3-venv at-spi2-core libatspi2.0-0t64 libx11-6 libxtst6 \
+sudo apt install python3-venv at-spi2-core libatspi2.0-0t64 libx11-6 \
   libxcb-cursor0 libxkbcommon-x11-0
 ```
 
-After updating the source, fully quit the running Kaokey from its tray menu
+After updating the source, fully quit the running Kaomyon from its tray menu
 and launch `.venv/bin/python -m kaokey.main` again. Launching a second copy only activates the
 existing process; it does not load the updated code.
 
 On Linux, install the desktop launcher before using the Wayland global
-shortcut. The portal uses its desktop ID to identify Kaokey:
+shortcut. The portal uses its desktop ID to identify Kaomyon:
 
 ```sh
 python packaging/linux/install-source.py
 ```
 
-The installer points the launcher at this checkout's `.venv`. Restart Kaokey
+The installer points the launcher at this checkout's `.venv`. Restart Kaomyon
 from the launcher after installing it.
 
-## Building the Windows executable
+## Building the Windows and Linux executables
 
 Install the development dependencies:
 
@@ -124,23 +123,22 @@ python -m pytest -q
 pyright
 ```
 
-Build with PyInstaller:
+Run PyInstaller on the target operating system:
 
 ```powershell
 python -m PyInstaller --clean Kaokey.spec
 ```
 
-The resulting executable will be created at:
+On Windows the output is `dist\Kaomyon.exe`. On Linux the output is
+`dist/Kaomyon`, a single executable for X11 and Wayland. Build on the oldest
+Linux distribution you intend to support and install both sets of Qt display
+dependencies there. Check the binary on both display servers before distributing it.
 
-```text
-dist\Kaokey.exe
-```
-
-See [PACKAGING.md](PACKAGING.md) for additional packaging information.
+See [PACKAGING.md](PACKAGING.md) for Windows packaging instructions.
 
 ## Data
 
-Kaokey does not require an account or an online service.
+Kaomyon does not require an account or an online service.
 
 The kaomoji library is stored locally at:
 
@@ -172,28 +170,21 @@ same directory before installing a fresh default library.
 
 ## Platform support
 
-Kaokey supports Windows and Linux X11/Wayland sessions. On X11 it registers a
-global shortcut with XGrabKey and positions the popup near the text caret when
-AT-SPI provides its location, accounting for display scaling. If no usable
-caret location is available, it opens near the mouse pointer, clamped to the
-screen's work area. The foreground X11 window is captured immediately, so
-insertion still works when accessibility is unavailable or times out.
+On Windows, the popup can insert a kaomoji into the active application.
+On Linux (X11 and Wayland), selecting a kaomoji copies it to the clipboard
+and keeps the popup open. You can enable a trailing space in Settings.
+The popup leaves the original text field and the X11 primary selection untouched.
 
-X11 insertion restores focus to the captured application and sends
-`Shift+Insert` through XTEST. It puts the selected Unicode text on both the
-clipboard and the X11 primary selection, covering editors, browsers, and
-terminals that use either selection for paste. This replaces those clipboard
-contents. Kaokey verifies target focus before sending the shortcut and then
-returns focus to the picker for repeated insertion. Applications must support
-`Shift+Insert` to use this path. If XTEST is unavailable, it tries AT-SPI
-EditableText insertion instead.
+On X11, Kaomyon registers a global shortcut with XGrabKey and positions the
+popup near the text caret when AT-SPI provides its location, accounting for
+display scaling. If caret detection fails or times out, the popup opens near
+the mouse pointer, clamped to the screen's work area.
 
 On Wayland the desktop's GlobalShortcuts portal manages the shortcut. The
-desktop may ask you to approve or choose a shortcut. On KDE Plasma 6, Kaokey
+desktop may ask you to approve or choose a shortcut. On KDE Plasma 6, Kaomyon
 uses KWin to place the picker near the pointer within the screen's work area.
-Other compositors place the picker themselves. Selecting a kaomoji copies it
-to the clipboard for manual paste, including a trailing space if configured.
-If the GlobalShortcuts portal is unavailable, open Kaokey from its launcher and
+Other compositors place the picker themselves.
+If the GlobalShortcuts portal is unavailable, open Kaomyon from its launcher and
 use the main window. The Start with system setting uses XDG autostart on Linux.
 
 The X11 popup regression tests can run without pytest or a desktop connection:
@@ -203,22 +194,23 @@ The X11 popup regression tests can run without pytest or a desktop connection:
 ```
 
 For a desktop check, focus a text field in Mousepad or a browser, press `Alt+K`,
-and insert a kaomoji twice without closing the picker. Repeat in a terminal
-with an empty prompt, and near each screen edge. The text should appear in
-the original field and the picker should retain keyboard focus after each
-insertion. Apps without caret accessibility use mouse-relative placement.
+and select two different kaomoji without closing the picker. The original
+field should stay unchanged and the picker should retain keyboard focus.
+Return to the field and paste manually. Only the last selection should appear,
+with a trailing space if enabled. On X11, repeat near each screen edge and
+check that apps without caret accessibility use mouse-relative placement.
 
 X11 opens the picker after you release the shortcut keys, so GTK applications
-have regained text focus before Kaokey queries their caret. Placement includes
+have regained text focus before Kaomyon queries their caret. Placement includes
 the window frame and uses the same small caret gap above and below.
 
-When its shortcut is registered, Kaokey requests toolkit accessibility through
+When its shortcut is registered, Kaomyon requests toolkit accessibility through
 the desktop's `org.a11y.Status.IsEnabled` property. Firefox and Chromium use
 this setting to expose their accessibility trees. The `ScreenReaderEnabled`
 setting is left unchanged. A browser started with accessibility disabled may
-need to be fully closed and reopened after starting Kaokey.
+need to be fully closed and reopened after starting Kaomyon.
 
-For Chromium, Kaokey also requests the active window's accessibility metadata
+For Chromium, Kaomyon also requests the active window's accessibility metadata
 to activate its web-content tree, and waits within the existing capture
 deadline if that tree is still initializing. Focused text containers without
 an insertion point are skipped in favor of the actual text field. Collapsed
@@ -245,7 +237,7 @@ bash packaging/linux/diagnose-caret.sh chrome
 
 Focus a text field inside the browser page during each capture. These write
 `caret-firefox.log` and `caret-chrome.log`. The diagnostic itself does not change
-desktop accessibility settings; start Kaokey first to enable browser support.
+desktop accessibility settings; start Kaomyon first to enable browser support.
 
 The browser regressions can also run without pytest:
 
@@ -255,13 +247,13 @@ The browser regressions can also run without pytest:
 
 ## License
 
-Kaokey is free software licensed under the **GNU General Public License version 3 only** (`GPL-3.0-only`).
+Kaomyon is free software licensed under the **GNU General Public License version 3 only** (`GPL-3.0-only`).
 
 Copyright © 2026 VEXTRYM.
 
 See [LICENSE](LICENSE) for the full license text.
 
-Kaokey includes third-party open-source software. See
+Kaomyon includes third-party open-source software. See
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the [`licenses`](licenses/)
 directory for additional licensing information. Bundled Noto fonts have
 [separate OFL license texts and per-font copyright notices](THIRD_PARTY_NOTICES.md#noto-fonts).

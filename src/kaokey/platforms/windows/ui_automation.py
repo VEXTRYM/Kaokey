@@ -4,6 +4,7 @@ import sys
 from dataclasses import dataclass
 from typing import Any
 
+from kaokey.config.constants import APPLICATION_NAME
 from kaokey.geometry import Rect
 from kaokey.platforms.windows.constants import (
     CARET_DIAGNOSTICS_ENABLED,
@@ -39,7 +40,7 @@ def _debug_uia(
         return
 
     print(
-        f"[Kaokey UIA] {message}",
+        f"[{APPLICATION_NAME} UIA] {message}",
         flush=True,
     )
 

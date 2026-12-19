@@ -1,3 +1,5 @@
+import sys
+
 from PySide6.QtCore import (
     QLocale,
     Qt,
@@ -18,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from kaokey.config.constants import (
+    APPLICATION_NAME,
     DEFAULT_HOTKEY_KEY,
     DEFAULT_HOTKEY_MODIFIER,
     HOTKEY_KEYS,
@@ -621,9 +624,15 @@ class SettingsTab(QWidget):
 
         self.show_hints_checkbox.setText(self.tr("Show help hints"))
 
-        self.add_space_checkbox.setText(self.tr("Add a space after inserting kaomoji"))
+        self.add_space_checkbox.setText(
+            self.tr("Add a trailing space when copying from the popup")
+            if sys.platform.startswith("linux")
+            else self.tr("Add a space after inserting kaomoji")
+        )
 
-        self.startup_checkbox.setText(self.tr("Start Kaokey with the system"))
+        self.startup_checkbox.setText(
+            self.tr("Start {name} with the system").format(name=APPLICATION_NAME)
+        )
 
         self.minimize_to_tray_checkbox.setText(self.tr("Minimize to tray on close"))
 

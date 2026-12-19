@@ -17,7 +17,7 @@ VSVersionInfo(
                     [
                         StringStruct(
                             "FileDescription",
-                            "Kaokey",
+                            "Kaomyon",
                         ),
                         StringStruct(
                             "FileVersion",
@@ -25,15 +25,15 @@ VSVersionInfo(
                         ),
                         StringStruct(
                             "InternalName",
-                            "Kaokey",
+                            "Kaomyon",
                         ),
                         StringStruct(
                             "OriginalFilename",
-                            "Kaokey.exe",
+                            "Kaomyon.exe",
                         ),
                         StringStruct(
                             "ProductName",
-                            "Kaokey",
+                            "Kaomyon",
                         ),
                         StringStruct(
                             "ProductVersion",

@@ -6,6 +6,7 @@ from tempfile import NamedTemporaryFile
 from typing import cast
 
 from kaokey.config.constants import (
+    APPLICATION_NAME,
     DATA_FORMAT_VERSION,
     DATA_PATH,
     DEFAULT_DATA_PATH,
@@ -81,7 +82,7 @@ def validate_library_data(
         or not isinstance(raw_data.get("active_list"), str)
         or not isinstance(raw_data.get("lists"), list)
     ):
-        raise ValueError("Invalid Kaokey library format.")
+        raise ValueError(f"Invalid {APPLICATION_NAME} library format.")
 
     for list_index, raw_list in enumerate(raw_data["lists"], 1):
         if (
@@ -91,7 +92,7 @@ def validate_library_data(
             or not isinstance(raw_list.get("kaomoji"), list)
             or not all(isinstance(tag, str) for tag in raw_list["main_tags"])
         ):
-            raise ValueError("Invalid Kaokey library format.")
+            raise ValueError(f"Invalid {APPLICATION_NAME} library format.")
 
         _check_unicode([raw_list["name"], *raw_list["main_tags"]], f"List {list_index}")
         for index, item in enumerate(raw_list["kaomoji"], 1):
@@ -102,7 +103,7 @@ def validate_library_data(
                 or not isinstance(item.get("tags"), list)
                 or not all(isinstance(tag, str) for tag in item["tags"])
             ):
-                raise ValueError("Invalid Kaokey library format.")
+                raise ValueError(f"Invalid {APPLICATION_NAME} library format.")
 
             _check_unicode(
                 [item["name"], item["text"], *item["tags"]],

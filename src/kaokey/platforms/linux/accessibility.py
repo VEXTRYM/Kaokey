@@ -6,6 +6,7 @@ from PySide6.QtDBus import (
     QDBusInterface,
 )
 
+from kaokey.geometry import Rect
 from kaokey.platforms.linux.dbus import (
     call_dbus,
     connect_accessibility_bus,
@@ -15,7 +16,6 @@ from kaokey.platforms.linux.dbus import (
     decode_string_array,
     read_dbus_property,
 )
-from kaokey.geometry import Rect
 
 ATSPI_REGISTRY_SERVICE = "org.a11y.atspi.Registry"
 ATSPI_ROOT_PATH = "/org/a11y/atspi/accessible/root"
@@ -23,7 +23,6 @@ ATSPI_NULL_PATH = "/org/a11y/atspi/null"
 
 ATSPI_ACCESSIBLE_INTERFACE = "org.a11y.atspi.Accessible"
 ATSPI_TEXT_INTERFACE = "org.a11y.atspi.Text"
-ATSPI_EDITABLE_TEXT_INTERFACE = "org.a11y.atspi.EditableText"
 
 ATSPI_STATE_ACTIVE = 1
 ATSPI_STATE_FOCUSED = 12
@@ -232,66 +231,6 @@ class LinuxAccessibility:
                 1,
             ),
         )
-
-    def insert_text(
-        self,
-        target: LinuxAccessibleTarget,
-        text: str,
-    ) -> bool:
-        """Insert text through AT-SPI EditableText without moving focus."""
-        if not text:
-            return True
-
-        interfaces = self._interfaces(target)
-
-        if not _supports_interface(
-            interfaces,
-            ATSPI_TEXT_INTERFACE,
-        ) or not _supports_interface(
-            interfaces,
-            ATSPI_EDITABLE_TEXT_INTERFACE,
-        ):
-            return False
-
-        text_interface = self._interface(
-            target,
-            ATSPI_TEXT_INTERFACE,
-        )
-        editable_interface = self._interface(
-            target,
-            ATSPI_EDITABLE_TEXT_INTERFACE,
-        )
-
-        if text_interface is None or editable_interface is None:
-            return False
-
-        caret_offset = self._caret_offset(
-            text_interface
-        )
-
-        if caret_offset is None:
-            return False
-
-        result = call_dbus(
-            editable_interface,
-            "InsertText",
-            caret_offset,
-            text,
-            len(
-                text.encode("utf-8")
-            ),
-        )
-
-        if not result or not bool(result[0]):
-            return False
-
-        call_dbus(
-            text_interface,
-            "SetCaretOffset",
-            caret_offset + len(text),
-        )
-
-        return True
 
     def _find_focused(
         self,

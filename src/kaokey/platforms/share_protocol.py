@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from kaokey.config.constants import APPLICATION_NAME
+
 SHARE_SCHEME = "kaokey:"
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
@@ -27,7 +29,7 @@ def validate_share_origin(origin: str) -> str:
         or not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:-]+", origin)
         or site.port == 0
     ):
-        raise ValueError("Invalid Kaokey website address.")
+        raise ValueError(f"Invalid {APPLICATION_NAME} website address.")
     return origin
 
 
@@ -55,7 +57,7 @@ class ShareLink:
                 raise ValueError
             validate_share_origin(origin)
         except (ValueError, KeyError) as error:
-            raise ValueError("Invalid Kaokey link.") from error
+            raise ValueError(f"Invalid {APPLICATION_NAME} link.") from error
         return cls(origin, token)
 
 
@@ -76,7 +78,7 @@ def register_windows_handler() -> None:
 
     protocol_path = r"Software\Classes\kaokey"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, protocol_path) as key:
-        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, "URL:Kaokey")
+        winreg.SetValueEx(key, "", 0, winreg.REG_SZ, f"URL:{APPLICATION_NAME}")
         winreg.SetValueEx(key, "URL Protocol", 0, winreg.REG_SZ, "")
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, protocol_path + r"\shell\open\command") as key:
         winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)

@@ -1,5 +1,13 @@
 # -*- mode: python ; coding: utf-8 -*-
 
+import sys
+
+windows = sys.platform == "win32"
+platform_excludes = (
+    ["kaokey.platforms.linux", "dbus_next", "PySide6.QtDBus"]
+    if windows else ["kaokey.platforms.windows"]
+)
+
 datas = [
     (
         "LICENSE",
@@ -44,14 +52,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[
-    "kaokey.platforms.linux",
-    "dbus_next",
-    "PySide6.QtDBus",
-    "PySide6.QtPdf",
-    "PySide6.QtQml",
-    "PySide6.QtQuick",
-    "PySide6.QtVirtualKeyboard",
+    excludes=platform_excludes + [
+        "PySide6.QtPdf",
+        "PySide6.QtQml",
+        "PySide6.QtQuick",
+        "PySide6.QtVirtualKeyboard",
     ],
     noarchive=False,
     optimize=0,
@@ -67,7 +72,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="Kaokey",
+    name="Kaomyon",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -80,6 +85,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon="src/kaokey/resources/icons/kaokey.ico",
-    version="version_info.txt",
+    icon="src/kaokey/resources/icons/kaokey.ico" if windows else None,
+    version="version_info.txt" if windows else None,
 )

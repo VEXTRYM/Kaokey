@@ -8,6 +8,8 @@ from kaokey.config.constants import (
     DEFAULT_SHOW_HINTS,
     HOTKEY_KEYS,
     HOTKEY_MODIFIERS,
+    LEGACY_APPLICATION_NAME,
+    ORGANIZATION_NAME,
     SETTINGS_ADD_SPACE_AFTER_INSERT_KEY,
     SETTINGS_HOTKEY_KEY,
     SETTINGS_HOTKEY_MODIFIER_KEY,
@@ -80,7 +82,7 @@ class SettingsManager:
         # unit-test without starting a Qt application.
         from PySide6.QtCore import QSettings
 
-        return cls(QSettings())
+        return cls(QSettings(ORGANIZATION_NAME, LEGACY_APPLICATION_NAME))
 
     # =============================
     # Language

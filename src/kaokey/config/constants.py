@@ -6,9 +6,11 @@ from kaokey.config.app_paths import (
 # Application
 
 APPLICATION_ID = "io.github.VEXTRYM.Kaokey"
-APPLICATION_NAME = "Kaokey"
+APPLICATION_NAME = "Kaomyon"
+# Existing profiles, settings and Windows sign-in entries use this name.
+LEGACY_APPLICATION_NAME = "Kaokey"
 APPLICATION_VERSION = "0.1.1"
-ORGANIZATION_NAME = "Kaokey"
+ORGANIZATION_NAME = LEGACY_APPLICATION_NAME
 WINDOW_TITLE = APPLICATION_NAME
 GITHUB_REPOSITORY_URL = "https://github.com/VEXTRYM/Kaokey"
 
@@ -31,7 +33,7 @@ BASE_DIR = RESOURCE_ROOT
 
 DEFAULT_DATA_PATH = RESOURCE_ROOT / "data" / "kaomoji.json"
 
-USER_DATA_DIR = user_data_dir(APPLICATION_NAME)
+USER_DATA_DIR = user_data_dir(LEGACY_APPLICATION_NAME)
 
 # Writable library. On Windows this is normally:
 # %APPDATA%\Kaokey\kaomoji.json
@@ -50,7 +52,7 @@ DATA_FORMAT_VERSION = 1
 DEFAULT_LIST_NAME = "Default"
 NEW_LIST_NAME = "New List"
 
-LIST_FILE_FILTER = "Kaokey list (*.json);;" "JSON files (*.json)"
+LIST_FILE_FILTER = f"{APPLICATION_NAME} list (*.json);;JSON files (*.json)"
 
 
 # Settings

@@ -1,21 +1,21 @@
-# Kaokey Windows packaging
+# Kaomyon Windows packaging
 
-Kaokey is packaged as a **one-file, windowed Windows executable** with
+Kaomyon is packaged as a **one-file, windowed Windows executable** with
 PyInstaller.
 
 Output:
 
 ```text
-dist\Kaokey.exe
+dist\Kaomyon.exe
 ```
 
 ## Why one-file
 
 For Windows releases, one-file keeps distribution simple: the user receives
-one `Kaokey.exe`.
+one `Kaomyon.exe`.
 
 At runtime PyInstaller extracts bundled read-only files to its temporary
-directory. Kaokey already handles this through `app_paths.resource_root()`.
+directory. Kaomyon already handles this through `app_paths.resource_root()`.
 Writable user data is kept separately under:
 
 ```text
@@ -85,28 +85,28 @@ Both are ignored by Git.
 The distributable file is:
 
 ```text
-dist\Kaokey.exe
+dist\Kaomyon.exe
 ```
 
 ## Smoke test
 
-Before testing the executable, completely exit any source-mode Kaokey process.
-The single-instance coordinator should not have another Kaokey instance alive.
+Before testing the executable, completely exit any source-mode Kaomyon process.
+The single-instance coordinator should not have another Kaomyon instance alive.
 
 Test these items:
 
 1. **Normal launch**
-   - Run `dist\Kaokey.exe`.
+   - Run `dist\Kaomyon.exe`.
    - Main window opens.
-   - Application/tray/window icon is Kaokey's icon.
+   - Application/tray/window icon is Kaomyon's icon.
    - No console window opens.
 
 2. **Bundled Default library / clean profile**
-   - Exit Kaokey.
+   - Exit Kaomyon.
    - Back up:
      `%APPDATA%\Kaokey\kaomoji.json`
    - Remove the active user copy.
-   - Launch `dist\Kaokey.exe`.
+   - Launch `dist\Kaomyon.exe`.
    - A new `%APPDATA%\Kaokey\kaomoji.json` is created.
    - `Default` contains the bundled Windows-style kaomoji set instead of an
      empty list.
@@ -121,8 +121,8 @@ Test these items:
    - Default `Alt+K` opens the popup.
    - Change the hotkey in Settings.
    - The new hotkey works immediately.
-   - Restart Kaokey; the configured hotkey still works.
-   - Try a combination already owned by another application and verify Kaokey
+   - Restart Kaomyon; the configured hotkey still works.
+   - Try a combination already owned by another application and verify Kaomyon
      keeps the previous working hotkey.
 
 5. **Automatic insertion**
@@ -152,26 +152,26 @@ Test these items:
    - Closing the main window hides it to tray.
    - Left-click tray icon restores it.
    - Right-click menu remains:
-     `Open Kaokey / Close Kaokey / Settings`.
+     `Open Kaomyon / Close Kaomyon / Settings`.
 
 9. **Single instance**
-   - Keep Kaokey running.
-   - Launch `dist\Kaokey.exe` again.
+   - Keep Kaomyon running.
+   - Launch `dist\Kaomyon.exe` again.
    - No second process/window should remain; the existing main window should
      be restored.
 
 10. **Start with Windows**
     - Enable the setting.
     - Inspect the Startup-folder shortcut.
-    - For the packaged build its target should be `Kaokey.exe` with:
+    - For the packaged build its target should be `Kaomyon.exe` with:
       `--startup`
     - Launch the shortcut manually once.
-    - Kaokey should start hidden in the tray.
+    - Kaomyon should start hidden in the tray.
     - A normal second launch should restore the existing hidden instance.
 
 11. **Executable metadata**
-    - Right-click `dist\Kaokey.exe` → Properties → Details.
-    - Product name: `Kaokey`
+    - Right-click `dist\Kaomyon.exe` → Properties → Details.
+    - Product name: `Kaomyon`
     - Product version: `0.1.1`
     - File version: `0.1.1.0`
 
@@ -184,7 +184,7 @@ Release preparation changes should be committed before tagging.
 After the packaged build passes the smoke test, create the release tag:
 
 ```powershell
-git tag -a v0.1.1 -m "Kaokey v0.1.1"
+git tag -a v0.1.1 -m "Kaomyon v0.1.1"
 git push origin v0.1.1
 ```
 

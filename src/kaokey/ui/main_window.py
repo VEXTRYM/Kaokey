@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from kaokey.application.app_state import AppState
-from kaokey.config.constants import WINDOW_TITLE
+from kaokey.config.constants import APPLICATION_NAME, WINDOW_TITLE
 from kaokey.config.i18n import TranslationManager
 from kaokey.config.settings import SettingsManager
 from kaokey.core.constructor_symbols import load_constructor_symbols
@@ -177,7 +177,7 @@ class MainWindow(QMainWindow):
         try:
             website = community_origin() if to_website else None
         except ValueError:
-            QMessageBox.warning(self, WINDOW_TITLE, self.tr("Invalid Kaokey website address."))
+            QMessageBox.warning(self, WINDOW_TITLE, self.tr("Invalid {name} website address.").format(name=APPLICATION_NAME))
             return
         DesktopShareDialog(self.state.data, website=website).exec()
 

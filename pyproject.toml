@@ -13,6 +13,7 @@ dependencies = [
 ]
 
 [project.scripts]
+kaomyon = "kaokey.main:main"
 kaokey = "kaokey.main:main"
 
 [tool.setuptools.package-data]

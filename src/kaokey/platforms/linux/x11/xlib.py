@@ -152,10 +152,6 @@ class X11Library:
         lib.XWindowEvent.argtypes = [DISPLAY, WINDOW, ctypes.c_long, ctypes.POINTER(XEvent)]
         lib.XWindowEvent.restype = ctypes.c_int
 
-        lib.XGetInputFocus.argtypes = [
-            DISPLAY, ctypes.POINTER(WINDOW), ctypes.POINTER(ctypes.c_int),
-        ]
-        lib.XGetInputFocus.restype = ctypes.c_int
         lib.XGetWindowProperty.argtypes = [
             DISPLAY, WINDOW, ATOM, ctypes.c_long, ctypes.c_long, ctypes.c_int,
             ATOM, ctypes.POINTER(ATOM), ctypes.POINTER(ctypes.c_int),
@@ -163,11 +159,6 @@ class X11Library:
             ctypes.POINTER(ctypes.POINTER(ctypes.c_ubyte)),
         ]
         lib.XGetWindowProperty.restype = ctypes.c_int
-        lib.XQueryTree.argtypes = [
-            DISPLAY, WINDOW, ctypes.POINTER(WINDOW), ctypes.POINTER(WINDOW),
-            ctypes.POINTER(ctypes.POINTER(WINDOW)), ctypes.POINTER(ctypes.c_uint),
-        ]
-        lib.XQueryTree.restype = ctypes.c_int
         lib.XQueryPointer.argtypes = [
             DISPLAY, WINDOW, ctypes.POINTER(WINDOW), ctypes.POINTER(WINDOW),
             ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),

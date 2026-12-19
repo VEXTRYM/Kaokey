@@ -200,12 +200,12 @@ class PopupCoordinator(QObject):
 
         self.pending_context_session_id = None
 
-        if host_was_active:
+        capabilities = self.backend.capabilities
+        if host_was_active or not capabilities.target_capture:
             self.target = None
         else:
             self.target = context.target
 
-        capabilities = self.backend.capabilities
         caret_rect = (
             context.caret_rect
             if capabilities.caret_positioning
@@ -298,6 +298,13 @@ class PopupCoordinator(QObject):
         kaomoji: Kaomoji,
         attempts_left: int,
     ) -> None:
+        base_text = kaomoji["text"]
+        text = base_text + (" " if self.settings.add_space_after_insert else "")
+
+        if not self.backend.capabilities.text_insertion:
+            self.copy_text(text)
+            return
+
         if self.active_hotkey is not None and not self.backend.hotkey_keys_released():
             if attempts_left <= 0:
                 self.status_bar.showMessage("Release the shortcut keys and try again.", STATUS_BAR_DURATION)
@@ -312,12 +319,6 @@ class PopupCoordinator(QObject):
 
             QTimer.singleShot(INSERTION_KEY_RELEASE_POLL_INTERVAL_MS, retry)
             return
-
-        base_text = kaomoji["text"]
-        text = base_text
-
-        if self.settings.add_space_after_insert:
-            text += " "
 
         result = None
 

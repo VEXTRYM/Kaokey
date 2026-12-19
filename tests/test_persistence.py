@@ -47,7 +47,7 @@ def test_unsupported_library_formats_are_rejected_without_rewriting(
     original = json.dumps(unsupported_data)
     user_data_file.write_text(original, encoding="utf-8")
 
-    with pytest.raises(ValueError, match="Invalid Kaokey library format"):
+    with pytest.raises(ValueError, match="Invalid Kaomyon library format"):
         storage.load_data()
 
     assert user_data_file.read_text(encoding="utf-8") == original
@@ -193,5 +193,5 @@ def test_import_rejects_legacy_list_exports(
     path = tmp_path / "old.json"
     path.write_text(json.dumps(invalid_export), encoding="utf-8")
 
-    with pytest.raises(ValueError, match="Invalid Kaokey library format"):
+    with pytest.raises(ValueError, match="Invalid Kaomyon library format"):
         import_kaomoji_list(str(path))
