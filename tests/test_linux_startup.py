@@ -7,6 +7,35 @@ from kaokey.platforms.linux import startup
 from kaokey.platforms.startup import STARTUP_LAUNCH_ARGUMENT
 
 
+@pytest.mark.parametrize("flag", ["Hidden=true", "X-GNOME-Autostart-enabled=false"])
+def test_desktop_disabled_entry_stays_disabled(tmp_path, monkeypatch, flag):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    backend = startup.LinuxStartupBackend()
+    path = tmp_path / "autostart" / f"{APPLICATION_ID}.desktop"
+    path.parent.mkdir()
+    original = f"[Desktop Entry]\nType=Application\nExec=old\n{flag}\n"
+    path.write_text(original, encoding="utf-8")
+    assert not backend.is_enabled("Kaomyon")
+    backend.initialize("Kaomyon", tmp_path)
+    assert path.read_text(encoding="utf-8") == original
+    backend.set_enabled("Kaomyon", True, tmp_path)
+    assert backend.is_enabled("Kaomyon")
+
+
+def test_refresh_preserves_desktop_settings_and_other_groups(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    backend = startup.LinuxStartupBackend()
+    path = tmp_path / "autostart" / f"{APPLICATION_ID}.desktop"
+    path.parent.mkdir()
+    extra = "# User settings\nOnlyShowIn=KDE;\n[Desktop Action Extra]\nHidden=true\nExec=extra\n"
+    path.write_text("[Desktop Entry]\nType=Application\nExec=old\n" + extra, encoding="utf-8")
+    backend.initialize("Kaomyon", tmp_path)
+    updated = path.read_text(encoding="utf-8")
+    assert backend.is_enabled("Kaomyon")
+    assert updated.endswith(extra)
+    assert "Exec=old" not in updated
+
+
 def test_xdg_autostart_enable_refresh_and_disable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

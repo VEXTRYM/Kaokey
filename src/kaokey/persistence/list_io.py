@@ -53,7 +53,7 @@ def export_kaomoji_list(
     }
 
     try:
-        write_library_file(export_data, file_path)
+        write_library_file(export_data, file_path, compact=True, max_bytes=MAX_IMPORT_BYTES)
 
     except OSError as error:
         raise ValueError("Could not export list: " f"{error}") from error

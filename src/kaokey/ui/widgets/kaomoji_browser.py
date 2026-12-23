@@ -170,6 +170,7 @@ class KaomojiBrowser(QWidget):
         style_kaomoji_grid_scroll(self.scroll_area)
 
         self.scroll_area.setWidget(self.grid_widget)
+        self.scroll_area.verticalScrollBar().rangeChanged.connect(self._reveal_selection)
 
         layout.addWidget(self.scroll_area)
         self.pager = PageBar(page_size=360)
@@ -499,6 +500,19 @@ class KaomojiBrowser(QWidget):
         event: QKeyEvent,
     ) -> bool:
         key = event.key()
+        if key in (Qt.Key.Key_Home, Qt.Key.Key_End):
+            if event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier:
+                return False
+            if self.search_input.hasFocus() and self.search_input.text():
+                return False
+            self.interaction_started.emit()
+            if self.refresh_timer.isActive():
+                self.apply_filters()
+            last = key == Qt.Key.Key_End
+            self.pager.go(self.pager.pages - 1 if last else 0)
+            self.focus_kaomoji(len(self.kaomoji_buttons) - 1 if last else 0)
+            return True
+
         if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and self.pager.pages > 1:
             if self.refresh_timer.isActive():
                 self.apply_filters()
@@ -551,7 +565,17 @@ class KaomojiBrowser(QWidget):
         ):
             self.interaction_started.emit()
 
-            self.activate_current_item()
+            modifiers = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+            if modifiers == Qt.KeyboardModifier.ShiftModifier:
+                button = QApplication.focusWidget()
+                if (
+                    not event.isAutoRepeat()
+                    and isinstance(button, KaomojiButton)
+                    and button in self.kaomoji_buttons
+                ):
+                    self.favorite_toggle_requested.emit(button.item)
+            else:
+                self.activate_current_item()
 
             return True
 
@@ -575,15 +599,18 @@ class KaomojiBrowser(QWidget):
                 if key == Qt.Key.Key_Up:
                     return True
 
-                if key == Qt.Key.Key_Down:
+                if key == Qt.Key.Key_Down or (
+                    key == Qt.Key.Key_Right
+                    and event.modifiers() == Qt.KeyboardModifier.NoModifier
+                    and not self.search_input.text()
+                ):
                     self.interaction_started.emit()
 
                     self.focus_section("tags")
 
                     return True
 
-                # Left / Right keep their normal
-                # text cursor behavior.
+                # Leave cursor movement and selection to the search field.
                 return False
 
             # =========================
@@ -813,26 +840,22 @@ class KaomojiBrowser(QWidget):
             return
 
         scrollbar = self.scroll_area.verticalScrollBar()
-
         visible_top = scrollbar.value()
-        visible_bottom = visible_top + self.scroll_area.viewport().height()
+        viewport_height = self.scroll_area.viewport().height()
+        # If only a section heading is visible, use the next row.
+        button = next(
+            (item for item in self.kaomoji_buttons if item.y() + item.height() > visible_top),
+            self.kaomoji_buttons[-1],
+        )
+        button.setFocus()
 
-        for button in self.kaomoji_buttons:
-            button_top = button.y()
-            button_bottom = button_top + button.height()
-
-            if button_bottom <= visible_top:
-                continue
-
-            if button_top >= visible_bottom:
-                break
-
-            button.setFocus()
-            return
-
-        # Geometry can briefly be stale directly after a relayout.
-        # Fall back to the first item instead of leaving focus nowhere.
-        self.focus_kaomoji(0)
+        # Keep the existing position when possible, without Qt's extra scroll margins.
+        top = button.y()
+        bottom = top + button.height()
+        if top < visible_top:
+            scrollbar.setValue(top)
+        elif bottom > visible_top + viewport_height:
+            scrollbar.setValue(min(top, bottom - viewport_height))
 
     def focus_kaomoji(
         self,
@@ -852,8 +875,20 @@ class KaomojiBrowser(QWidget):
         button = self.kaomoji_buttons[index]
 
         button.setFocus()
+        self._reveal_selection()
 
-        self.scroll_area.ensureWidgetVisible(button)
+    def _reveal_selection(self) -> None:
+        # A rebuilt page can change the scrollbar range on the next Qt layout pass.
+        button = QApplication.focusWidget()
+        if not isinstance(button, KaomojiButton) or button not in self.kaomoji_buttons:
+            return
+        scrollbar = self.scroll_area.verticalScrollBar()
+        if button is self.kaomoji_buttons[0]:
+            scrollbar.setValue(scrollbar.minimum())
+        elif button is self.kaomoji_buttons[-1]:
+            scrollbar.setValue(scrollbar.maximum())
+        else:
+            self.scroll_area.ensureWidgetVisible(button)
 
     def move_kaomoji(
         self,
@@ -1205,6 +1240,29 @@ class KaomojiBrowser(QWidget):
     def request_refresh(self) -> None:
         self.refresh_timer.start(KAOMOJI_REFRESH_DELAY_MS)
 
+    def _toggled_item_offset(
+        self, sections: list[tuple[str, str | None, list[Kaomoji]]],
+    ) -> int | None:
+        button = QApplication.focusWidget()
+        if not isinstance(button, KaomojiButton) or button not in self.kaomoji_buttons:
+            return None
+
+        item = button.item
+        was_in_favorites = self.kaomoji_button_cache.get((id(item), True)) is button
+        if self._button_favorite_state.get((id(item), was_in_favorites)) == item.get("favorite", False):
+            return None
+
+        # A favorite adds a second button before the regular entries. Follow
+        # the original item even if that moves it across a page boundary.
+        offset = 0
+        for kind, _, entries in sections:
+            if kind != "favorites":
+                for index, entry in enumerate(entries, offset):
+                    if entry is item:
+                        return index
+            offset += len(entries)
+        return None
+
     def apply_filters(
         self,
     ) -> None:
@@ -1240,6 +1298,9 @@ class KaomojiBrowser(QWidget):
         else:
             sections = self.group_kaomoji(filtered_kaomoji)
 
+        focus_offset = self._toggled_item_offset(sections)
+        if focus_offset is not None:
+            self.pager.page = focus_offset // self.pager.page_size
         total = sum(len(items) for _, _, items in sections)
         start, stop = self.pager.bounds(total)
         page = []
@@ -1263,6 +1324,8 @@ class KaomojiBrowser(QWidget):
             self.selected_main_tag = None
             self.all_button.setChecked(True)
         self.fill_kaomoji_grid(page)
+        if focus_offset is not None:
+            self.focus_kaomoji(focus_offset - start)
 
     # =============================
     # Grid
@@ -1383,10 +1446,7 @@ class KaomojiBrowser(QWidget):
 
                 caption = kaomoji["text"].replace("&", "&&")
                 if button is None:
-                    button = KaomojiButton(
-                        caption,
-                        self.grid_widget,
-                    )
+                    button = KaomojiButton(kaomoji, self.grid_widget)
 
                     button.setToolTipDuration(TOOLTIP_DURATION)
 

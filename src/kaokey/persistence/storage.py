@@ -197,7 +197,9 @@ def save_data(
     write_library_file(data, DATA_PATH)
 
 
-def write_library_file(data: KaokeyData, path: Path) -> None:
+def write_library_file(
+    data: KaokeyData, path: Path, *, compact: bool = False, max_bytes: int | None = None,
+) -> None:
     """Publish a complete library file after writing it beside its destination."""
     temporary_path: Path | None = None
     try:
@@ -214,10 +216,13 @@ def write_library_file(data: KaokeyData, path: Path) -> None:
                 data,
                 file,
                 ensure_ascii=False,
-                indent=4,
+                indent=None if compact else 4,
+                separators=(",", ":") if compact else None,
             )
 
             file.flush()
+            if max_bytes is not None and os.fstat(file.fileno()).st_size > max_bytes:
+                raise ValueError("This list exceeds the import size limit. Split it into smaller lists.")
             os.fsync(file.fileno())
 
         os.replace(

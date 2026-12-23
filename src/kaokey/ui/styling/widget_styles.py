@@ -18,7 +18,7 @@ from kaokey.ui.styling.style_constants import (
     CONSTRUCTOR_SYMBOL_BUTTON_HEIGHT,
     CONSTRUCTOR_SYMBOL_BUTTON_WIDTH,
     EDIT_ACTION_BUTTON_SIZE,
-    EDIT_DETAILS_MARGINS,
+    EDIT_COLUMN_SPACING,
     EDIT_LIST_MARGINS,
     EDIT_MAIN_TAG_ITEM_SPACING,
     EDIT_MAIN_TAG_MARGINS,
@@ -26,7 +26,6 @@ from kaokey.ui.styling.style_constants import (
     EDIT_MAIN_TAGS_BAR_HEIGHT,
     EDIT_MAIN_TAGS_MARGINS,
     EDIT_ROW_MARGINS,
-    EDIT_ROW_SPACING,
     FAVORITE_BORDER_COLOR,
     FAVORITE_BORDER_RADIUS,
     FAVORITE_BORDER_WIDTH,
@@ -266,6 +265,13 @@ def style_edit_action_button(
     )
 
 
+def style_compact_symbol_button(button: QPushButton) -> None:
+    style_edit_action_button(button)
+    font = button.font()
+    font.setPixelSize(18)
+    button.setFont(font)
+
+
 def style_main_tag_remove_button(
     button: QPushButton,
 ) -> None:
@@ -361,7 +367,7 @@ def style_edit_list_layout(
 ) -> None:
     layout.setContentsMargins(*EDIT_LIST_MARGINS)
 
-    layout.setSpacing(EDIT_ROW_SPACING)
+    layout.setSpacing(0)
 
     layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
@@ -371,15 +377,7 @@ def style_edit_row_layout(
 ) -> None:
     layout.setContentsMargins(*EDIT_ROW_MARGINS)
 
-    layout.setSpacing(EDIT_ROW_SPACING)
-
-
-def style_edit_details_layout(
-    layout: QVBoxLayout,
-) -> None:
-    layout.setContentsMargins(*EDIT_DETAILS_MARGINS)
-
-    layout.setSpacing(EDIT_ROW_SPACING)
+    layout.setSpacing(EDIT_COLUMN_SPACING)
 
 
 # =============================
@@ -391,11 +389,14 @@ def style_edit_main_tags_scroll(
     scroll_area: QScrollArea,
 ) -> None:
     scroll_area.setWidgetResizable(False)
+    scroll_area.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
     scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
     scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
+    # Leave room for the full-sized remove buttons when the tags overflow.
+    scroll_area.horizontalScrollBar().setStyleSheet("QScrollBar:horizontal { height: 8px; }")
     scroll_area.setFixedHeight(EDIT_MAIN_TAGS_BAR_HEIGHT)
 
 

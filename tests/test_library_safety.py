@@ -158,6 +158,25 @@ def test_failed_backup_never_replaces_original(profile, monkeypatch):
     assert not list(profile.parent.glob("kaomoji-backup-*"))
 
 
+def test_compact_export_checks_utf8_bytes_before_replacing_file(tmp_path, monkeypatch):
+    source = collection()
+    source["kaomoji"][0]["text"] = "(◕‿◕) 😀"
+    path = tmp_path / "output.json"
+    list_io.export_kaomoji_list(str(path), source)
+    size = path.stat().st_size
+    assert b"\n" not in path.read_bytes()
+    monkeypatch.setattr(list_io, "MAX_IMPORT_BYTES", size)
+    list_io.export_kaomoji_list(str(path), source)
+    assert list_io.import_kaomoji_list(str(path)) == source
+
+    path.write_bytes(b"previous export")
+    monkeypatch.setattr(list_io, "MAX_IMPORT_BYTES", size - 1)
+    with pytest.raises(ValueError, match="exceeds"):
+        list_io.export_kaomoji_list(str(path), source)
+    assert path.read_bytes() == b"previous export"
+    assert list(tmp_path.iterdir()) == [path]
+
+
 def test_oversized_and_deep_files_are_rejected(tmp_path, monkeypatch):
     path = tmp_path / "input.json"
     path.write_bytes(b"[" * 5000 + b"]" * 5000)

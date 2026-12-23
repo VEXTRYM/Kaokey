@@ -1,6 +1,7 @@
 import pytest
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
 from kaokey.core.models import Kaomoji
@@ -124,6 +125,102 @@ def test_browser_styles_buttons_only_when_content_or_favorite_changes(
     assert styled == [True, True, True, True]
     assert browser.kaomoji_button_cache[(id(item), False)].text() == "(changed)"
     browser.deleteLater()
+
+
+def test_right_arrow_moves_from_empty_search_to_categories(qapp: QApplication) -> None:
+    browser = KaomojiBrowser(["day"], [{"name": "Sun", "text": "(sun)", "tags": ["day"]}])
+    try:
+        browser.show()
+        browser.search_input.setFocus()
+        qapp.processEvents()
+        assert browser.search_input.hasFocus()
+
+        QTest.keyClick(browser.search_input, Qt.Key.Key_Right)
+        assert qapp.focusWidget() is browser.all_button
+        QTest.keyClick(browser.main_tag_buttons[0], Qt.Key.Key_Right)
+        assert qapp.focusWidget() is browser.main_tag_buttons[1]
+    finally:
+        browser.close()
+        browser.deleteLater()
+
+
+def test_right_arrow_edits_search_until_cleared(qapp: QApplication) -> None:
+    browser = KaomojiBrowser([], [])
+    try:
+        browser.show()
+        search = browser.search_input
+        search.setFocus()
+        qapp.processEvents()
+        search.setText("ab")
+        search.setCursorPosition(1)
+        QTest.keyClick(search, Qt.Key.Key_Right)
+        assert search.cursorPosition() == 2
+        QTest.keyClick(search, Qt.Key.Key_Right)
+        assert search.hasFocus()
+
+        search.clear()
+        QTest.keyClick(search, Qt.Key.Key_Right, Qt.KeyboardModifier.ShiftModifier)
+        assert search.hasFocus()
+        QTest.keyClick(search, Qt.Key.Key_Right)
+        assert qapp.focusWidget() is browser.all_button
+    finally:
+        browser.close()
+        browser.deleteLater()
+
+
+def test_home_end_scroll_to_edges_after_grid_relayout(qapp: QApplication) -> None:
+    items: list[Kaomoji] = [{"name": "", "text": str(i), "tags": []} for i in range(75)]
+    browser = KaomojiBrowser([], items)
+    browser.pager.page_size = 40
+    browser.apply_filters()
+    try:
+        browser.resize(420, 270)
+        browser.show()
+        browser.search_input.setFocus()
+        qapp.processEvents()
+        scrollbar = browser.scroll_area.verticalScrollBar()
+        QTest.keyClick(browser.search_input, Qt.Key.Key_End)
+        QTest.qWait(40)
+        assert browser.kaomoji_buttons[-1].hasFocus()
+        assert scrollbar.value() == scrollbar.maximum() > 0
+        QTest.keyClick(browser.kaomoji_buttons[-1], Qt.Key.Key_Home)
+        QTest.qWait(40)
+        assert browser.kaomoji_buttons[0].hasFocus()
+        assert scrollbar.value() == 0
+    finally:
+        browser.close()
+        browser.deleteLater()
+
+
+def test_shift_enter_requires_a_selection_and_uses_filtered_item(qapp: QApplication) -> None:
+    items: list[Kaomoji] = [
+        {"name": "Sun", "text": "(sun)", "tags": []},
+        {"name": "Moon", "text": "(moon)", "tags": []},
+    ]
+    browser = KaomojiBrowser([], items)
+    favorites: list[Kaomoji] = []
+    browser.favorite_toggle_requested.connect(favorites.append)
+    try:
+        browser.show()
+        browser.search_input.setFocus()
+        qapp.processEvents()
+        browser.search_input.setText("moon")
+        QTest.keyClick(browser.search_input, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        assert not favorites and browser.search_input.hasFocus()
+
+        QTest.keyClick(browser.search_input, Qt.Key.Key_Return)
+        button = browser.kaomoji_buttons[0]
+        assert button.hasFocus()
+        QTest.keyClick(button, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        assert len(favorites) == 1 and favorites[0] is items[1]
+        repeat = QKeyEvent(
+            QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier, "", True
+        )
+        assert browser.handle_key_press(repeat)
+        assert len(favorites) == 1
+    finally:
+        browser.close()
+        browser.deleteLater()
 
 
 def test_browser_flushes_pending_search_before_keyboard_selection(

@@ -2,15 +2,17 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton, QWidget
 
 from kaokey.application.app_state import AppState
 from kaokey.config.i18n import TranslationManager
 from kaokey.config.settings import SettingsManager
 from kaokey.core.models import Kaomoji, KaomojiInput
 from kaokey.persistence.storage import create_default_data
-from kaokey.platforms.popup_backend import UnavailablePopupBackend
+from kaokey.platforms.popup_backend import PopupHotkey, UnavailablePopupBackend
 from kaokey.platforms.startup import UnavailableStartupBackend
+from kaokey.ui.browser_help_dialog import BrowserHelpDialog
 from kaokey.ui.coordinators import popup_coordinator, settings_coordinator
 from kaokey.ui.desktop_share_dialog import DesktopShareDialog
 from kaokey.ui.main_window import MainWindow
@@ -33,6 +35,240 @@ def window(qapp, tmp_path, monkeypatch):
     yield host
     host.close()
     host.deleteLater()
+
+
+@pytest.mark.parametrize("popup", [False, True])
+@pytest.mark.parametrize("key", [Qt.Key.Key_Down, Qt.Key.Key_Tab])
+def test_entering_grid_from_tags_scrolls_only_as_needed(window, qapp, popup, key):
+    window.state.main_tags[:] = ["cat"]
+    window.state.kaomoji[:] = [
+        {"name": "", "text": str(i), "tags": ["cat"]} for i in range(35)
+    ]
+    window.library_coordinator.refresh_active_list_views()
+    window.show()
+    if popup:
+        window.popup_window.show_popup()
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
+    QTest.qWait(50)
+    tag = browser.main_tag_buttons[1]
+    area = browser.scroll_area
+    scrollbar = area.verticalScrollBar()
+
+    def enter_grid(start, target, expected):
+        tag.setFocus()
+        scrollbar.setValue(start)
+        assert tag.hasFocus() and scrollbar.value() == start
+        QTest.keyClick(tag, key)
+        qapp.processEvents()
+        assert target.hasFocus()
+        assert scrollbar.value() == expected
+        assert 0 <= target.y() - expected <= area.viewport().height() - target.height()
+
+    second_row = browser.kaomoji_rows[1][0]
+    enter_grid(second_row.y() + 14, second_row, second_row.y())
+    enter_grid(second_row.y() - 2, second_row, second_row.y() - 2)
+
+    # A short viewport fits the button, but not the heading above it as well.
+    first = browser.kaomoji_rows[0][0]
+    area.setFixedHeight(first.height() + 2 * area.frameWidth() + 3)
+    qapp.processEvents()
+    bottom_aligned = first.y() + first.height() - area.viewport().height()
+    assert bottom_aligned > 0
+    enter_grid(0, first, bottom_aligned)
+
+
+@pytest.mark.parametrize("popup", [False, True])
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Enter])
+def test_shift_enter_toggles_only_focused_kaomoji_without_copying(window, qapp, popup, key):
+    window.state.kaomoji.append({"name": "Two", "text": "(*_*)", "tags": []})
+    window.library_coordinator.refresh_kaomoji_views()
+    window.show()
+    if popup:
+        window.popup_window.show_popup()
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
+    copied = Mock()
+    browser.copy_requested.connect(copied)
+    window.state._save_callback = Mock()
+    qapp.processEvents()
+    browser.focus_kaomoji(1)
+    button = browser.kaomoji_buttons[1]
+    assert button.hasFocus()
+    modifiers = Qt.KeyboardModifier.ShiftModifier
+    if key == Qt.Key.Key_Enter:
+        modifiers |= Qt.KeyboardModifier.KeypadModifier
+
+    QTest.keyClick(button, key, modifiers)
+    first, second = window.state.kaomoji
+    assert second.get("favorite") and not first.get("favorite")
+    QTest.keyClick(button, key, modifiers)
+    assert not second["favorite"] and "favorite_order" not in second
+    assert window.state._save_callback.call_count == 2
+    copied.assert_not_called()
+    assert button.hasFocus()
+    QTest.keyClick(button, Qt.Key.Key_Return)
+    copied.assert_called_once_with(second)
+
+
+@pytest.mark.parametrize("popup", [False, True])
+@pytest.mark.parametrize("from_favorites", [False, True])
+def test_shift_enter_follows_same_item_across_page_boundary(window, qapp, popup, from_favorites):
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
+    browser.pager.page_size = 4
+    first, second, last = items = [
+        {"name": "", "text": text, "tags": []} for text in ("One", "Two", "Last")
+    ]
+    window.state.kaomoji[:] = items
+    window.state.toggle_favorite(first)
+    if from_favorites:
+        window.state.toggle_favorite(second)
+        window.state.toggle_favorite(last)
+    window.library_coordinator.refresh_kaomoji_views()
+    window.show()
+    if popup:
+        window.popup_window.show_popup()
+    qapp.processEvents()
+    browser.focus_kaomoji(2 if from_favorites else 3)
+    for expected in [not from_favorites, from_favorites]:
+        button = qapp.focusWidget()
+        assert button.item is last
+        QTest.keyClick(button, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+        browser.apply_filters()
+        qapp.processEvents()
+        assert qapp.focusWidget().item is last
+        assert last["favorite"] is expected
+        assert first["favorite"] and bool(second.get("favorite")) == from_favorites
+
+
+@pytest.mark.parametrize("popup", [False, True])
+def test_home_end_follow_full_list_and_search_results(window, qapp, popup):
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
+    browser.pager.page_size = 3
+    items = window.state.kaomoji
+    items[:] = [{"name": "", "text": str(i), "tags": ["match"] if i % 2 else []} for i in range(10)]
+    window.state.toggle_favorite(items[2])
+    window.library_coordinator.refresh_kaomoji_views()
+    window.show()
+    if popup:
+        window.popup_window.show_popup()
+    qapp.processEvents()
+    search = browser.search_input
+    search.setFocus()
+    QTest.keyClick(search, Qt.Key.Key_End)
+    assert browser.pager.page == browser.pager.pages - 1
+    assert qapp.focusWidget().item is items[8]
+    QTest.keyClick(qapp.focusWidget(), Qt.Key.Key_Home)
+    assert browser.pager.page == 0
+    assert qapp.focusWidget().item is items[2]
+
+    search.setFocus()
+    search.setText("match")
+    QTest.keyClick(search, Qt.Key.Key_Home)
+    assert search.hasFocus() and search.cursorPosition() == 0
+    QTest.keyClick(search, Qt.Key.Key_End)
+    assert search.hasFocus() and search.cursorPosition() == 5
+    QTest.keyClick(search, Qt.Key.Key_Return)
+    QTest.keyClick(qapp.focusWidget(), Qt.Key.Key_End)
+    assert qapp.focusWidget().item is items[9]
+    QTest.keyClick(qapp.focusWidget(), Qt.Key.Key_Home)
+    assert qapp.focusWidget().item is items[1]
+    search.setFocus()
+    search.clear()
+    QTest.keyClick(search, Qt.Key.Key_End)
+    assert qapp.focusWidget().item is items[8]
+
+
+def test_shift_enter_in_favorites_returns_focus_to_regular_button(window, qapp):
+    browser = window.kaomoji_tab
+    item: Kaomoji = {"name": "Two", "text": "(*_*)", "tags": []}
+    window.state.kaomoji.append(item)
+    window.library_coordinator.refresh_kaomoji_views()
+    window.library_coordinator.toggle_favorite(item)
+    browser.apply_filters()
+    window.show()
+    qapp.processEvents()
+    favorite, first, regular = browser.kaomoji_buttons
+    browser.focus_kaomoji(0)
+    assert favorite.hasFocus()
+
+    QTest.keyClick(favorite, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    browser.apply_filters()
+    assert item.get("favorite") is False
+    assert browser.kaomoji_buttons == [first, regular]
+    assert regular.hasFocus()
+
+
+@pytest.mark.parametrize("save", [False, True])
+def test_finish_edit_returns_to_filtered_list(window, save):
+    edit = window.edit_tab
+    form = window.constructor_tab
+    window.tabs.setCurrentWidget(edit)
+    edit.search_input.setText("One")
+    edit.apply_search_filter()
+    edit._edit_rows[0][0].findChildren(QPushButton)[0].click()
+    assert window.tabs.currentWidget() is form
+
+    form.kaomoji_input.setPlainText("changed")
+    (form.submit_button if save else form.clear_button).click()
+
+    assert window.tabs.currentWidget() is edit
+    assert edit.search_input.text() == "One"
+    assert window.state.kaomoji[0]["text"] == ("changed" if save else "(o_o)")
+    assert window.library_coordinator.editing_kaomoji is None
+    assert not form.edit_mode and not form.kaomoji_input.toPlainText()
+
+
+def test_saving_edit_preserves_page_and_scroll_position(window, qapp):
+    edit = window.edit_tab
+    edit.pager.page_size = 20
+    window.state.kaomoji.extend(
+        {"name": str(i), "text": f"({i})", "tags": []} for i in range(40)
+    )
+    edit.set_kaomoji(window.state.kaomoji)
+    window.tabs.setCurrentWidget(edit)
+    window.show()
+    qapp.processEvents()
+    edit.pager.next_button.click()
+    qapp.processEvents()
+    qapp.processEvents()
+    scroll = edit.edit_scroll_area.verticalScrollBar()
+    assert scroll.maximum() > 0
+    scroll.setValue(scroll.maximum())
+    position = scroll.value()
+    edit._edit_rows[-1][0].findChildren(QPushButton)[0].click()
+    window.constructor_tab.kaomoji_input.setPlainText("changed")
+    window.constructor_tab.submit_button.click()
+    qapp.processEvents()
+    qapp.processEvents()
+    assert window.tabs.currentWidget() is edit
+    assert edit.pager.page == 1 and scroll.value() == position
+
+
+def test_failed_edit_stays_in_constructor_for_retry(window, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", Mock())
+    window.library_coordinator.start_edit_kaomoji(window.state.kaomoji[0])
+    form = window.constructor_tab
+    form.kaomoji_input.clear()
+    form.submit_button.click()
+    assert form.edit_mode and window.tabs.currentWidget() is form
+
+    window.state._save_callback = Mock(side_effect=PermissionError("locked"))
+    form.kaomoji_input.setPlainText("changed")
+    form.submit_button.click()
+    assert form.edit_mode and window.tabs.currentWidget() is form
+    assert form.kaomoji_input.toPlainText() == "changed"
+
+
+def test_list_change_during_edit_and_new_item_do_not_redirect_to_edit(window):
+    window.library_coordinator.start_edit_kaomoji(window.state.kaomoji[0])
+    window.tabs.setCurrentWidget(window.lists_tab)
+    window.lists_tab.new_list_input.setText("Second")
+    window.lists_tab.create_list_button.click()
+    assert window.tabs.currentWidget() is window.lists_tab
+    assert not window.constructor_tab.edit_mode
+    window.tabs.setCurrentWidget(window.constructor_tab)
+    window.constructor_tab.kaomoji_input.setPlainText("new")
+    window.constructor_tab.submit_button.click()
+    assert window.tabs.currentWidget() is window.constructor_tab
 
 
 def test_draft_survives_new_list_and_edited_item_is_detached(window):
@@ -140,6 +376,48 @@ def test_large_list_search_and_tag_navigation_cross_pages(qapp):
     assert selected[0] is items[-1]
     browser.deleteLater()
     edit.deleteLater()
+
+
+def test_about_opens_browser_help_and_returns_on_escape(window, qapp):
+    window.tabs.setCurrentWidget(window.about_tab)
+    window.show()
+    button = window.about_tab.how_to_use_button
+    assert button.text() == "How to use"
+    group = window.about_tab.about_group
+    assert button.parentWidget() is group.parentWidget()
+    assert button.y() > group.geometry().bottom()
+    QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+    qapp.processEvents()
+
+    dialog = qapp.activeModalWidget()
+    assert isinstance(dialog, BrowserHelpDialog)
+    labels = {label.text() for label in dialog.findChildren(QLabel)}
+    assert {"Action", "Keyboard", "Mouse", "Shift", "Enter", "Toggle favorite ★", "Esc"} <= labels
+    assert "Unavailable" in labels
+    assert {"Home", "End"} <= labels
+    assert not any("page" in label.lower() for label in labels)
+    assert {"Left click", "Right click", "Mouse wheel"} <= {
+        widget.accessibleName() for widget in dialog.findChildren(QWidget)
+    }
+    QTest.keyClick(dialog, Qt.Key.Key_Escape)
+    qapp.processEvents()
+    assert qapp.activeModalWidget() is None
+    assert window.tabs.currentWidget() is window.about_tab
+
+
+def test_browser_help_uses_active_shortcut(window, qapp, monkeypatch):
+    backend = Mock(
+        active_hotkey=PopupHotkey("Alt", "K", "Ctrl+F8", system_managed=True),
+    )
+    monkeypatch.setattr(window.popup_coordinator, "backend", backend)
+    window.open_browser_help()
+    dialog = qapp.activeModalWidget()
+    assert isinstance(dialog, BrowserHelpDialog)
+    labels = {label.text() for label in dialog.findChildren(QLabel)}
+    assert {"Ctrl", "F8"} <= labels
+    assert "Alt" not in labels
+    assert not any(label.startswith("Main window") for label in labels)
+    dialog.close()
 
 
 def test_visible_application_name(window):

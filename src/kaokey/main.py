@@ -102,11 +102,6 @@ def main() -> None:
         return
 
     try:
-        register_windows_handler()
-    except OSError:
-        logging.getLogger(__name__).exception("Could not register the %s link handler", APPLICATION_NAME)
-
-    try:
         single_instance = SingleInstanceCoordinator(SINGLE_INSTANCE_SERVER_NAME)
         if not single_instance.claim_primary_instance():
             return
@@ -126,6 +121,11 @@ def run_primary(
     state = load_startup_state()
     if state is None:
         return
+    try:
+        register_windows_handler()
+    except OSError:
+        logging.getLogger(__name__).exception("Could not register the %s link handler", APPLICATION_NAME)
+
     settings = SettingsManager.create_default()
 
     translations = TranslationManager(app)

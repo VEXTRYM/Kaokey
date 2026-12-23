@@ -63,6 +63,7 @@ class StatusHintsController(QObject):
     ) -> tuple[str, ...]:
         return (
             self._tr("Mouse: Left = Copy · Right = Favorite"),
+            self._tr("Press Shift+Enter to add or remove a favorite."),
             self._tr(
                 "Keyboard: Tab = Section · "
                 "Arrows = Navigate · "

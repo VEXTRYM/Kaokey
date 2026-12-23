@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QMouseEvent,
     QPainter,
+    QPalette,
     QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -418,6 +419,12 @@ class MainTagsEditor(QScrollArea):
         tags_layout = QHBoxLayout(tags_widget)
 
         style_edit_main_tags_layout(tags_layout)
+
+        if not tags:
+            empty = QLabel(self.tr("No main tags"))
+            empty.setForegroundRole(QPalette.ColorRole.PlaceholderText)
+            empty.setMargin(4)
+            tags_layout.addWidget(empty)
 
         for tag in tags:
             tag_widget = _MainTagWidget(tag)

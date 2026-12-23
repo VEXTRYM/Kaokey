@@ -13,6 +13,7 @@ from kaokey.config.i18n import TranslationManager
 from kaokey.config.settings import SettingsManager
 from kaokey.core.constructor_symbols import load_constructor_symbols
 from kaokey.platforms.share_protocol import community_origin
+from kaokey.ui.browser_help_dialog import BrowserHelpDialog
 from kaokey.ui.controllers.status_hints import StatusHintsController
 from kaokey.ui.coordinators.library_coordinator import LibraryCoordinator
 from kaokey.ui.coordinators.lists_coordinator import ListsCoordinator
@@ -167,6 +168,7 @@ class MainWindow(QMainWindow):
             self.library_coordinator.refresh_active_list_views
         )
         self.text_ench_tab.copy_requested.connect(self.copy_enhanced_text)
+        self.about_tab.how_to_use_button.clicked.connect(self.open_browser_help)
         self.transfer_tab.share_button.clicked.connect(
             lambda: self.open_export_dialog(to_website=True)
         )
@@ -180,6 +182,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, WINDOW_TITLE, self.tr("Invalid {name} website address.").format(name=APPLICATION_NAME))
             return
         DesktopShareDialog(self.state.data, website=website).exec()
+
+    def open_browser_help(self) -> None:
+        hotkey = self.popup_coordinator.active_hotkey
+        BrowserHelpDialog(self, hotkey=hotkey.label if hotkey else None).open()
 
     def retranslate_ui(
         self,

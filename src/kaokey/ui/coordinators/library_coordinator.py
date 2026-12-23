@@ -66,9 +66,7 @@ class LibraryCoordinator(QObject):
         self.edit_tab.move_main_tag_requested.connect(self.move_main_tag)
 
         self.constructor_tab.submit_requested.connect(self.submit_constructor)
-        self.constructor_tab.cancel_edit_requested.connect(
-            self.cancel_constructor_edit
-        )
+        self.constructor_tab.cancel_edit_requested.connect(self.finish_constructor_edit)
 
     def copy_kaomoji(
         self,
@@ -127,14 +125,16 @@ class LibraryCoordinator(QObject):
                 self.editing_kaomoji = None
                 self.constructor_tab.keep_as_draft()
             else:
-                self.cancel_constructor_edit()
+                self._reset_constructor_edit()
         self.refresh_active_list_views()
 
-    def cancel_constructor_edit(
-        self,
-    ) -> None:
+    def _reset_constructor_edit(self) -> None:
         self.editing_kaomoji = None
         self.constructor_tab.reset_form()
+
+    def finish_constructor_edit(self) -> None:
+        self._reset_constructor_edit()
+        self.tabs.setCurrentWidget(self.edit_tab)
 
     def start_edit_kaomoji(
         self,
@@ -227,9 +227,7 @@ class LibraryCoordinator(QObject):
         )
 
         self.refresh_kaomoji_views()
-
-        self.editing_kaomoji = None
-        self.constructor_tab.reset_form()
+        self.finish_constructor_edit()
 
         self.status_bar.showMessage(
             f"Updated: {edited_kaomoji['text']}",
@@ -257,7 +255,7 @@ class LibraryCoordinator(QObject):
 
         self.state.delete_kaomoji(kaomoji)
         if kaomoji is self.editing_kaomoji:
-            self.cancel_constructor_edit()
+            self._reset_constructor_edit()
         self.refresh_kaomoji_views()
 
         self.status_bar.showMessage(

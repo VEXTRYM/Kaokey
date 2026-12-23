@@ -7,11 +7,18 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QPushButton,
+    QWidget,
 )
+
+from kaokey.core.models import Kaomoji
 
 
 class KaomojiButton(QPushButton):
     right_clicked = Signal()
+
+    def __init__(self, item: Kaomoji, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.item = item
 
     def mousePressEvent(
         self,

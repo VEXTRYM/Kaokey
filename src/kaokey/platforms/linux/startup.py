@@ -13,6 +13,31 @@ from kaokey.platforms.startup import (
 AUTOSTART_DIRECTORY_NAME = "autostart"
 
 
+def _entry_fields(lines: list[str]) -> dict[str, tuple[int, str]]:
+    """Keep the original lines so desktop-specific options and comments survive updates."""
+    fields: dict[str, tuple[int, str]] = {}
+    in_entry = False
+    for index, line in enumerate(lines):
+        line = line.strip()
+        if line.startswith("["):
+            in_entry = line == "[Desktop Entry]"
+        elif in_entry and not line.startswith("#"):
+            key, separator, value = line.partition("=")
+            if separator:
+                fields[key.strip()] = (index, value.strip())
+    return fields
+
+
+def _enabled(fields: dict[str, tuple[int, str]]) -> bool:
+    hidden = fields.get("Hidden")
+    if hidden and hidden[1].casefold() == "true":
+        return False
+    gnome = fields.get("X-GNOME-Autostart-enabled")
+    if gnome and gnome[1].casefold() == "false":
+        return False
+    return "Exec" in fields
+
+
 class LinuxStartupBackend:
     """XDG Autostart implementation shared by X11 and Wayland."""
 
@@ -29,16 +54,36 @@ class LinuxStartupBackend:
     ) -> None:
         del icon_path
 
-        # Refresh an existing entry without enabling autostart by itself.
-        if self._entry_path().exists():
-            self._write_entry(app_name)
+        path = self._entry_path()
+        if not path.is_file():
+            return
+        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+        fields = _entry_fields(lines)
+        if not _enabled(fields):
+            return
+
+        updated = _entry_fields(_desktop_entry(app_name, *_startup_target()).splitlines())
+        changed = False
+        for key in ("Name", "Exec", "Path", "Icon"):
+            if key in fields:
+                index, old = fields[key]
+                value = updated[key][1]
+                if old != value:
+                    lines[index] = f"{key}={value}"
+                    changed = True
+        if changed:
+            path.write_text("\n".join(lines) + "\n", encoding="utf-8", errors="surrogateescape")
 
     def is_enabled(
         self,
         app_name: str,
     ) -> bool:
         del app_name
-        return self._entry_path().is_file()
+        path = self._entry_path()
+        if not path.is_file():
+            return False
+        lines = path.read_text(encoding="utf-8", errors="surrogateescape").splitlines()
+        return _enabled(_entry_fields(lines))
 
     def set_enabled(
         self,

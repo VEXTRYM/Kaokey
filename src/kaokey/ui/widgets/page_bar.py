@@ -3,11 +3,13 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from kaokey.ui.styling.widget_styles import style_compact_symbol_button
+
 
 class PageBar(QWidget):
     changed = Signal()
 
-    def __init__(self, page_size: int = 160) -> None:
+    def __init__(self, page_size: int = 160, *, compact: bool = False) -> None:
         super().__init__()
         self.page_size = page_size
         self.page = 0
@@ -20,7 +22,17 @@ class PageBar(QWidget):
         self.label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         for button in (self.previous, self.next_button):
             button.setAutoDefault(False)
-            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setFocusPolicy(Qt.FocusPolicy.TabFocus if compact else Qt.FocusPolicy.NoFocus)
+        if compact:
+            layout.setSpacing(7)
+            for button, arrow, label in (
+                (self.previous, "‹", self.tr("Previous page")),
+                (self.next_button, "›", self.tr("Next page")),
+            ):
+                button.setText(arrow)
+                button.setAccessibleName(label)
+                button.setToolTip(label)
+                style_compact_symbol_button(button)
         layout.addWidget(self.previous)
         layout.addWidget(self.label, 1)
         layout.addWidget(self.next_button)

@@ -42,6 +42,12 @@ On Wayland, use the desktop launcher and a desktop portal with GlobalShortcuts s
 
 The default `Alt+K` shortcut can be changed in **Settings**.
 
+In the main window or popup, use the arrow keys to highlight a kaomoji.
+Press `Home` or `End` to jump to the first or last kaomoji across all pages.
+When editing a search query, these keys move the text cursor.
+Press `Shift+Enter` or right-click to add it to favorites. Repeat to remove it.
+Neither action copies or inserts the kaomoji.
+
 For fancy text, open **Text ench**, enter text, press **Enchance**, then use
 **Copy** beside the version you want. This generator runs locally.
 
@@ -161,7 +167,7 @@ Large lists are displayed in pages. Use **Previous** and **Next**, or
 When you switch lists, unsaved edits stay in the constructor as a new draft.
 Adding the draft saves it to the currently selected list.
 
-Import accepts JSON files up to 16 MiB. Export adds `.json` to the full name
+Import and export support JSON files up to 16 MiB. Export adds `.json` to the full name
 if needed and refuses to replace the working library or the bundled default.
 If the library is unreadable, choose **Retry** after repairing the file or
 **Cancel** to exit. For malformed data, **Restore Defaults** asks for

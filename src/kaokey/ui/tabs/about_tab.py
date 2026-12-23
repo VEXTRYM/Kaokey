@@ -70,11 +70,8 @@ class AboutTab(QWidget):
         about_layout.addLayout(about_row)
 
         layout.addWidget(self.about_group)
-
-        # Future sections can be added here:
-        #
-        # self.support_group = QGroupBox()
-        # layout.addWidget(self.support_group)
+        self.how_to_use_button = QPushButton()
+        layout.addWidget(self.how_to_use_button)
 
         # =========================
         # Signals
@@ -107,4 +104,5 @@ class AboutTab(QWidget):
             )
         )
 
+        self.how_to_use_button.setText(self.tr("How to use"))
         self.github_button.setText(self.tr("Visit GitHub"))

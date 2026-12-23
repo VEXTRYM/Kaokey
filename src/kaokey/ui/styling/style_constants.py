@@ -111,20 +111,13 @@ EDIT_LIST_MARGINS = (
 )
 
 EDIT_ROW_MARGINS = (
-    4,
+    8,
     2,
-    4,
+    6,
     2,
 )
 
-EDIT_DETAILS_MARGINS = (
-    0,
-    0,
-    0,
-    0,
-)
-
-EDIT_ROW_SPACING = 2
+EDIT_COLUMN_SPACING = 4
 
 
 # =============================

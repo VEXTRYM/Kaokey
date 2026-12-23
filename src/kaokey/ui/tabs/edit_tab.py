@@ -1,30 +1,28 @@
 from PySide6.QtCore import (
-    Qt,
+    QPoint,
     QTimer,
     Signal,
 )
 from PySide6.QtWidgets import (
-    QComboBox,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
+from kaokey.config.constants import MAX_MAIN_TAGS
 from kaokey.core.kaomoji_search import searchable_kaomoji_text
 from kaokey.core.models import Kaomoji
 from kaokey.ui.styling.widget_styles import (
-    style_edit_action_button,
-    style_edit_details_layout,
+    style_compact_symbol_button,
     style_edit_list_layout,
     style_edit_list_scroll,
-    style_edit_row_layout,
     style_kaomoji_search_input,
-    style_unicode_text,
 )
+from kaokey.ui.widgets.edit_row import EditRow
 from kaokey.ui.widgets.main_tags_editor import MainTagsEditor
 from kaokey.ui.widgets.page_bar import PageBar
 
@@ -57,78 +55,40 @@ class EditTab(QWidget):
         self.search_timer.setInterval(80)
         self.search_timer.timeout.connect(self.apply_search_filter)
 
-        # =========================
-        # Main layout
-        # =========================
-
         layout = QVBoxLayout(self)
 
-        # =========================
-        # Main tags
-        # =========================
-
-        main_tags_label = QLabel("Main tags")
-
-        layout.addWidget(main_tags_label)
-
+        tag_bar = QHBoxLayout()
         self.main_tags_editor = MainTagsEditor(self.main_tags)
+        self.main_tags_editor.setAccessibleName(self.tr("Main tags"))
+        self.add_main_tag_button = QPushButton("+")
+        style_compact_symbol_button(self.add_main_tag_button)
+        self.add_main_tag_button.setAccessibleName(self.tr("Add main tag"))
+        self.main_tag_menu = QMenu(self.add_main_tag_button)
+        self.main_tag_menu.triggered.connect(
+            lambda action: self.add_main_tag_requested.emit(action.data())
+        )
+        self.add_main_tag_button.clicked.connect(self.show_main_tag_menu)
+        tag_bar.addWidget(self.main_tags_editor, 1)
+        tag_bar.addWidget(self.add_main_tag_button)
+        layout.addLayout(tag_bar)
 
-        layout.addWidget(self.main_tags_editor)
-
-        # =========================
-        # Add main tag
-        # =========================
-
-        main_tag_add_layout = QHBoxLayout()
-
-        self.main_tag_combo = QComboBox()
-
-        self.add_main_tag_button = QPushButton("Add main tag")
-
-        main_tag_add_layout.addWidget(self.main_tag_combo)
-
-        main_tag_add_layout.addWidget(self.add_main_tag_button)
-
-        layout.addLayout(main_tag_add_layout)
-
-        # =========================
-        # Search
-        # =========================
-
+        search_bar = QHBoxLayout()
         self.search_input = QLineEdit()
-
         style_kaomoji_search_input(self.search_input)
-
         self.search_input.setPlaceholderText(self.tr("Search kaomoji..."))
-
-        layout.addWidget(self.search_input)
-
-        # =========================
-        # Edit list
-        # =========================
+        self.pager = PageBar(compact=True)
+        self.pager.changed.connect(self.fill_edit_list)
+        search_bar.addWidget(self.search_input, 1)
+        search_bar.addWidget(self.pager)
+        layout.addLayout(search_bar)
 
         self.edit_list_widget = QWidget()
-
         self.edit_list_layout = QVBoxLayout(self.edit_list_widget)
-
         style_edit_list_layout(self.edit_list_layout)
-
         self.edit_scroll_area = QScrollArea()
-
         style_edit_list_scroll(self.edit_scroll_area)
-
         self.edit_scroll_area.setWidget(self.edit_list_widget)
-
-        layout.addWidget(self.edit_scroll_area)
-        self.pager = PageBar()
-        layout.addWidget(self.pager)
-        self.pager.changed.connect(self.fill_edit_list)
-
-        # =========================
-        # Signals
-        # =========================
-
-        self.add_main_tag_button.clicked.connect(self.request_add_main_tag)
+        layout.addWidget(self.edit_scroll_area, 1)
 
         self.main_tags_editor.remove_requested.connect(
             self.remove_main_tag_requested.emit
@@ -143,7 +103,7 @@ class EditTab(QWidget):
         # Initial UI
         # =========================
 
-        self.refresh_main_tag_combo()
+        self.refresh_main_tag_menu()
         self.fill_edit_list()
 
     # =============================
@@ -157,7 +117,7 @@ class EditTab(QWidget):
         self.main_tags = main_tags
 
         self.main_tags_editor.set_tags(main_tags)
-        self.refresh_main_tag_combo()
+        self.refresh_main_tag_menu()
 
     def set_kaomoji(
         self,
@@ -165,8 +125,8 @@ class EditTab(QWidget):
     ) -> None:
         self.kaomoji = kaomoji
 
-        self.fill_edit_list()
-        self.refresh_main_tag_combo()
+        self.fill_edit_list(reset_scroll=False)
+        self.refresh_main_tag_menu()
 
     def set_data(
         self,
@@ -178,69 +138,36 @@ class EditTab(QWidget):
         self.pager.page = 0
         self.main_tags_editor.set_tags(main_tags)
         self.fill_edit_list()
-        self.refresh_main_tag_combo()
+        self.refresh_main_tag_menu()
 
     # =============================
     # Tags
     # =============================
 
-    def get_all_tags(
-        self,
-    ) -> list[str]:
-        tags = {
-            tag
-            for kaomoji in self.kaomoji
-            for tag in kaomoji.get(
-                "tags",
-                [],
-            )
-        }
-
-        return sorted(
-            tags,
-            key=str.lower,
-        )
-
-    # =============================
-    # Main tag combo
-    # =============================
-
-    def refresh_main_tag_combo(
-        self,
-    ) -> None:
-        all_tags = self.get_all_tags()
-
-        available_tags = [tag for tag in all_tags if tag not in self.main_tags]
-
-        self.main_tag_combo.clear()
-
-        if available_tags:
-            self.main_tag_combo.addItems(available_tags)
-
-            self.main_tag_combo.setCurrentIndex(0)
-
-            self.main_tag_combo.setEnabled(True)
-
-            self.add_main_tag_button.setEnabled(True)
-
+    def refresh_main_tag_menu(self) -> None:
+        self.main_tag_menu.hide()
+        self.main_tag_menu.clear()
+        available = {tag for item in self.kaomoji for tag in item.get("tags", [])}
+        available.difference_update(self.main_tags)
+        self._available_tags = sorted(available, key=str.casefold)
+        at_limit = len(self.main_tags) >= MAX_MAIN_TAGS
+        self.add_main_tag_button.setEnabled(bool(available) and not at_limit)
+        if at_limit:
+            hint = self.tr("Maximum number of main tags reached")
+        elif not available:
+            hint = self.tr("No tags available")
         else:
-            self.main_tag_combo.setPlaceholderText("No tags available")
+            hint = self.tr("Add main tag")
+        self.add_main_tag_button.setToolTip(hint)
 
-            self.main_tag_combo.setCurrentIndex(-1)
-
-            self.main_tag_combo.setEnabled(False)
-
-            self.add_main_tag_button.setEnabled(False)
-
-    def request_add_main_tag(
-        self,
-    ) -> None:
-        tag = self.main_tag_combo.currentText().strip()
-
-        if not tag:
-            return
-
-        self.add_main_tag_requested.emit(tag)
+    def show_main_tag_menu(self) -> None:
+        if not self.main_tag_menu.actions():
+            for tag in self._available_tags:
+                action = self.main_tag_menu.addAction(tag.replace("&", "&&"))
+                action.setData(tag)
+        button = self.add_main_tag_button
+        x = button.width() - self.main_tag_menu.sizeHint().width()
+        self.main_tag_menu.popup(button.mapToGlobal(QPoint(x, button.height())))
 
     # =============================
     # Search
@@ -273,6 +200,8 @@ class EditTab(QWidget):
 
     def fill_edit_list(
         self,
+        *,
+        reset_scroll: bool = True,
     ) -> None:
         self.search_timer.stop()
         self._edit_rows.clear()
@@ -296,95 +225,18 @@ class EditTab(QWidget):
             if query:
                 items = [item for item in items if query in searchable_kaomoji_text(item)]
         start, stop = self.pager.bounds(len(items))
-        for kaomoji in items[start:stop]:
-            row_widget = QWidget()
-
-            row_layout = QHBoxLayout(row_widget)
-
-            style_edit_row_layout(row_layout)
-
-            details_layout = QVBoxLayout()
-
-            style_edit_details_layout(details_layout)
-
-            name = kaomoji.get(
-                "name",
-                "",
-            )
-
-            if not name:
-                name = "(unnamed)"
-
-            name_label = QLabel(name)
-
-            text = kaomoji["text"]
-            kaomoji_label = QLabel(f"\u2066{text}\u2069")
-
-            style_unicode_text(
-                kaomoji_label,
-                kaomoji["text"],
-            )
-
-            kaomoji_label.setAlignment(
-                Qt.AlignmentFlag.AlignLeft
-                | Qt.AlignmentFlag.AlignTop
-                | Qt.AlignmentFlag.AlignAbsolute
-            )
-
-            kaomoji_label.setWordWrap(True)
-
-            tags = kaomoji.get(
-                "tags",
-                [],
-            )
-
-            tags_text = ", ".join(tags)
-
-            if not tags_text:
-                tags_text = "No tags"
-
-            tags_label = QLabel(f"Tags: {tags_text}")
-
-            edit_button = QPushButton("✎")
-
-            style_edit_action_button(edit_button)
-
-            edit_button.clicked.connect(
-                lambda checked=False, item=kaomoji: self.edit_kaomoji_requested.emit(
-                    item
-                )
-            )
-
-            delete_button = QPushButton("×")
-
-            style_edit_action_button(delete_button)
-
-            delete_button.clicked.connect(
-                lambda checked=False, item=kaomoji: self.delete_kaomoji_requested.emit(
-                    item
-                )
-            )
-
-            for label in (name_label, kaomoji_label, tags_label):
-                label.setTextFormat(Qt.TextFormat.PlainText)
-            details_layout.addWidget(name_label)
-
-            details_layout.addWidget(kaomoji_label)
-
-            details_layout.addWidget(tags_label)
-
-            row_layout.addLayout(details_layout)
-
-            row_layout.addWidget(edit_button)
-
-            row_layout.addWidget(delete_button)
-
+        page = items[start:stop]
+        show_names = any(item.get("name") for item in page)
+        for kaomoji in page:
+            row_widget = EditRow(kaomoji, show_names=show_names)
+            row_widget.edit_requested.connect(self.edit_kaomoji_requested.emit)
+            row_widget.delete_requested.connect(self.delete_kaomoji_requested.emit)
             self.edit_list_layout.addWidget(row_widget)
             self._edit_rows.append(
                 (row_widget, searchable_kaomoji_text(kaomoji))
             )
 
-        if paged:
-            self.edit_scroll_area.verticalScrollBar().setValue(0)
-        else:
+        if not paged:
             self._filter_rows()
+        elif reset_scroll:
+            self.edit_scroll_area.verticalScrollBar().setValue(0)

@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtTest import QTest
 
+from kaokey import main
 from kaokey.application.single_instance import SingleInstanceCoordinator
 from kaokey.core.models import Kaomoji
 from kaokey.platforms.windows import insertion, popup_backend
@@ -17,6 +18,26 @@ from kaokey.platforms.windows.accessibility import Variant
 from kaokey.platforms.windows.foreground import WindowsForegroundContext
 from kaokey.ui.coordinators import popup_coordinator
 from kaokey.ui.coordinators.popup_coordinator import PopupCoordinator
+
+
+@pytest.mark.parametrize("primary", [False, True])
+def test_only_primary_instance_registers_link_handler(qapp, monkeypatch, primary):
+    instance = Mock()
+    instance.claim_primary_instance.return_value = primary
+    handler = Mock()
+    monkeypatch.setattr(main.sys, "argv", ["Kaomyon.exe"])
+    monkeypatch.setattr(main, "QApplication", Mock(return_value=Mock()))
+    monkeypatch.setattr(main, "SingleInstanceCoordinator", Mock(return_value=instance))
+    monkeypatch.setattr(main, "register_windows_handler", handler)
+    monkeypatch.setattr(main, "load_startup_state", Mock(return_value=Mock()))
+    monkeypatch.setattr(main, "SettingsManager", Mock())
+    monkeypatch.setattr(main, "TranslationManager", Mock())
+    monkeypatch.setattr(main, "KaokeyStyle", Mock())
+    monkeypatch.setattr(main, "font_with_unicode_fallbacks", Mock())
+    monkeypatch.setattr(main, "MainWindow", Mock())
+    main.main()
+    assert handler.call_count == int(primary)
+    assert instance.close.call_count == int(primary)
 
 
 def test_profile_lock_across_processes_and_crash(qapp, tmp_path):
