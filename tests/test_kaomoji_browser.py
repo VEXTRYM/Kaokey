@@ -171,8 +171,6 @@ def test_right_arrow_edits_search_until_cleared(qapp: QApplication) -> None:
 def test_home_end_scroll_to_edges_after_grid_relayout(qapp: QApplication) -> None:
     items: list[Kaomoji] = [{"name": "", "text": str(i), "tags": []} for i in range(75)]
     browser = KaomojiBrowser([], items)
-    browser.pager.page_size = 40
-    browser.apply_filters()
     try:
         browser.resize(420, 270)
         browser.show()
@@ -187,6 +185,50 @@ def test_home_end_scroll_to_edges_after_grid_relayout(qapp: QApplication) -> Non
         QTest.qWait(40)
         assert browser.kaomoji_buttons[0].hasFocus()
         assert scrollbar.value() == 0
+    finally:
+        browser.close()
+        browser.deleteLater()
+
+
+def test_long_grid_scrolls_continuously_with_bounded_widget_count(qapp: QApplication) -> None:
+    items: list[Kaomoji] = [
+        {"name": "", "text": str(i), "tags": ["first" if i < 5400 else "last"]}
+        for i in range(10_000)
+    ]
+    browser = KaomojiBrowser(["first", "last"], items)
+    try:
+        browser.scroll_to_main_tag("last")
+        assert (id(items[5400]), False) in browser.kaomoji_button_cache
+        browser.resize(420, 340)
+        browser.show()
+        QTest.qWait(50)
+        scroll = browser.scroll_area.verticalScrollBar()
+        limit = scroll.maximum()
+        assert limit > 0
+        for position in (0, limit // 2, limit // 2 + 100, limit):
+            scroll.setValue(position)
+            qapp.processEvents()
+            assert scroll.value() == position and scroll.maximum() == limit
+            assert any(not button.visibleRegion().isEmpty() for button in browser.kaomoji_buttons)
+            assert len(browser.kaomoji_button_cache) < 200
+        assert browser.kaomoji_buttons[-1].item is items[-1]
+        browser.main_tag_buttons[-1].click()
+        browser.focus_main_tag(2)
+        QTest.keyClick(browser.main_tag_buttons[-1], Qt.Key.Key_Down)
+        assert qapp.focusWidget() is browser.kaomoji_button_cache[(id(items[5400]), False)]
+        browser.resize(680, 380)
+        QTest.qWait(40)
+        assert qapp.focusWidget() is browser.kaomoji_button_cache[(id(items[5400]), False)]
+
+        browser.search_input.setFocus()
+        browser.search_input.setText("first")
+        QTest.keyClick(browser.search_input, Qt.Key.Key_Return)
+        QTest.keyClick(browser.kaomoji_buttons[0], Qt.Key.Key_End)
+        assert browser.kaomoji_buttons[-1].item is items[5399]
+        assert browser.kaomoji_buttons[-1].hasFocus()
+        QTest.keyClick(browser.kaomoji_buttons[-1], Qt.Key.Key_Home)
+        assert browser.kaomoji_buttons[0].item is items[0]
+        assert browser.kaomoji_buttons[0].hasFocus()
     finally:
         browser.close()
         browser.deleteLater()

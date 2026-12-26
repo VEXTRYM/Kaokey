@@ -43,7 +43,7 @@ On Wayland, use the desktop launcher and a desktop portal with GlobalShortcuts s
 The default `Alt+K` shortcut can be changed in **Settings**.
 
 In the main window or popup, use the arrow keys to highlight a kaomoji.
-Press `Home` or `End` to jump to the first or last kaomoji across all pages.
+Press `Home` or `End` to jump to the first or last kaomoji in the list or search results.
 When editing a search query, these keys move the text cursor.
 Press `Shift+Enter` or right-click to add it to favorites. Repeat to remove it.
 Neither action copies or inserts the kaomoji.
@@ -162,8 +162,8 @@ Libraries and exported lists use the same versioned JSON structure with
 list is represented as a library containing exactly one list. Legacy JSON
 layouts are no longer imported or migrated.
 
-Large lists are displayed in pages. Use **Previous** and **Next**, or
-**Page Up** and **Page Down** in the picker. Search covers all pages.
+The main browser and popup show one continuous list, including favorites.
+Use the scroll wheel or the tag bar to navigate. Search covers the entire list.
 When you switch lists, unsaved edits stay in the constructor as a new draft.
 Adding the draft saves it to the currently selected list.
 

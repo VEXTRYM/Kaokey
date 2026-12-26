@@ -28,12 +28,14 @@ from PySide6.QtWidgets import (
 
 from kaokey.core.kaomoji_search import searchable_kaomoji_text
 from kaokey.core.models import Kaomoji
+from kaokey.ui.layout.browser_grid import BrowserGrid, Section
 from kaokey.ui.layout.responsive_layout import (
     columns_for_width,
 )
 from kaokey.ui.styling.style_constants import (
     GRID_DEFAULT_COLUMNS,
     GRID_SPACING,
+    KAOMOJI_BUTTON_MIN_HEIGHT,
     KAOMOJI_GRID_MIN_COLUMN_WIDTH,
     TOOLTIP_DURATION,
 )
@@ -50,9 +52,10 @@ from kaokey.ui.styling.widget_styles import (
 from kaokey.ui.widgets.kaomoji_button import (
     KaomojiButton,
 )
-from kaokey.ui.widgets.page_bar import PageBar
 
 KAOMOJI_REFRESH_DELAY_MS = 80
+# Above this size, only rows near the viewport need live widgets.
+BUTTON_CACHE_LIMIT = 1000
 
 
 class KaomojiBrowser(QWidget):
@@ -170,17 +173,15 @@ class KaomojiBrowser(QWidget):
         style_kaomoji_grid_scroll(self.scroll_area)
 
         self.scroll_area.setWidget(self.grid_widget)
-        self.scroll_area.verticalScrollBar().rangeChanged.connect(self._reveal_selection)
-
         layout.addWidget(self.scroll_area)
-        self.pager = PageBar(page_size=360)
-        layout.addWidget(self.pager)
-        self.pager.changed.connect(self._show_page)
-        self._tag_positions: dict[str, tuple[int, int]] = {}
-
-        # =========================
-        # Signals
-        # =========================
+        self._grid_margins = self.kaomoji_grid.contentsMargins()
+        self._sections: list[Section] = []
+        self._grid = BrowserGrid([], self.grid_columns, self.fontMetrics().height())
+        self._rendered = range(0)
+        self._rendering = False
+        self._tag_positions: dict[str, int] = {}
+        self.scroll_area.verticalScrollBar().valueChanged.connect(self._render_viewport)
+        self.scroll_area.verticalScrollBar().rangeChanged.connect(self._reveal_selection)
 
         self.search_input.textChanged.connect(self.on_search_changed)
 
@@ -253,6 +254,7 @@ class KaomojiBrowser(QWidget):
         )
 
         if columns == self.grid_columns:
+            self._render_viewport()
             return
 
         previous_columns = self.grid_columns
@@ -275,76 +277,10 @@ class KaomojiBrowser(QWidget):
                 1,
             )
 
-        self.relayout_kaomoji_sections()
-
-    def relayout_kaomoji_sections(
-        self,
-    ) -> None:
-        # Remove current positions without
-        # destroying widgets.
-        for (
-            label,
-            buttons,
-        ) in self.kaomoji_sections:
-            self.kaomoji_grid.removeWidget(label)
-
-            for button in buttons:
-                self.kaomoji_grid.removeWidget(button)
-
-        self.kaomoji_rows = []
-
-        layout_row = 0
-
-        for (
-            label,
-            buttons,
-        ) in self.kaomoji_sections:
-            # =========================
-            # Section title
-            # =========================
-
-            self.kaomoji_grid.addWidget(
-                label,
-                layout_row,
-                0,
-                1,
-                self.grid_columns,
-            )
-
-            layout_row += 1
-
-            # =========================
-            # Kaomoji rows
-            # =========================
-
-            for start in range(
-                0,
-                len(buttons),
-                self.grid_columns,
-            ):
-                row_buttons = buttons[start : start + self.grid_columns]
-
-                for (
-                    column,
-                    button,
-                ) in enumerate(row_buttons):
-                    self.kaomoji_grid.addWidget(
-                        button,
-                        layout_row,
-                        column,
-                    )
-
-                self.kaomoji_rows.append(row_buttons)
-
-                layout_row += 1
-
-        self.kaomoji_grid.invalidate()
-        self.kaomoji_grid.activate()
-
-        self.grid_widget.updateGeometry()
-        self.grid_widget.update()
-
-        self.scroll_area.viewport().update()
+        focused = self._focused_index()
+        self.fill_kaomoji_grid(self._sections)
+        if focused is not None:
+            self.focus_kaomoji(focused)
 
     # =============================
     # Translation
@@ -508,17 +444,7 @@ class KaomojiBrowser(QWidget):
             self.interaction_started.emit()
             if self.refresh_timer.isActive():
                 self.apply_filters()
-            last = key == Qt.Key.Key_End
-            self.pager.go(self.pager.pages - 1 if last else 0)
-            self.focus_kaomoji(len(self.kaomoji_buttons) - 1 if last else 0)
-            return True
-
-        if key in (Qt.Key.Key_PageUp, Qt.Key.Key_PageDown) and self.pager.pages > 1:
-            if self.refresh_timer.isActive():
-                self.apply_filters()
-            direction = 1 if key == Qt.Key.Key_PageDown else -1
-            if self.pager.go(self.pager.page + direction):
-                self.focus_kaomoji(0)
+            self.focus_kaomoji(self._grid.count - 1 if key == Qt.Key.Key_End else 0)
             return True
 
         # Keyboard selection must use the current query even when the
@@ -857,158 +783,56 @@ class KaomojiBrowser(QWidget):
         elif bottom > visible_top + viewport_height:
             scrollbar.setValue(min(top, bottom - viewport_height))
 
-    def focus_kaomoji(
-        self,
-        index: int,
-    ) -> None:
-        if not self.kaomoji_buttons:
+    def _focused_index(self) -> int | None:
+        button = QApplication.focusWidget()
+        if not isinstance(button, KaomojiButton) or button not in self.kaomoji_buttons:
+            return None
+        return self._grid.rows[self._rendered.start].start + self.kaomoji_buttons.index(button)
+
+    def focus_kaomoji(self, index: int) -> None:
+        if not self._grid.count:
             return
-
-        index = max(
-            0,
-            min(
-                index,
-                len(self.kaomoji_buttons) - 1,
-            ),
-        )
-
-        button = self.kaomoji_buttons[index]
-
+        index = max(0, min(index, self._grid.count - 1))
+        button = self._button_at(index)
         button.setFocus()
         self._reveal_selection()
 
     def _reveal_selection(self) -> None:
-        # A rebuilt page can change the scrollbar range on the next Qt layout pass.
-        button = QApplication.focusWidget()
-        if not isinstance(button, KaomojiButton) or button not in self.kaomoji_buttons:
+        if self._rendering:
+            return
+        index = self._focused_index()
+        if index is None:
             return
         scrollbar = self.scroll_area.verticalScrollBar()
-        if button is self.kaomoji_buttons[0]:
+        if index == 0:
             scrollbar.setValue(scrollbar.minimum())
-        elif button is self.kaomoji_buttons[-1]:
+        elif index == self._grid.count - 1:
             scrollbar.setValue(scrollbar.maximum())
         else:
-            self.scroll_area.ensureWidgetVisible(button)
+            self.scroll_area.ensureWidgetVisible(self._button_at(index))
 
-    def move_kaomoji(
-        self,
-        key: int,
-    ) -> None:
-        if not self.kaomoji_rows:
-            return
-
-        focus_widget = QApplication.focusWidget()
-
-        if not isinstance(
-            focus_widget,
-            KaomojiButton,
-        ):
+    def move_kaomoji(self, key: int) -> None:
+        index = self._focused_index()
+        if index is None:
             self.focus_kaomoji(0)
             return
-
-        current_row = -1
-        current_column = -1
-
-        # =============================
-        # Current visual position
-        # =============================
-
-        for (
-            row_index,
-            row_buttons,
-        ) in enumerate(self.kaomoji_rows):
-            if focus_widget not in row_buttons:
-                continue
-
-            current_row = row_index
-
-            current_column = row_buttons.index(focus_widget)
-
-            break
-
-        if current_row < 0:
-            self.focus_kaomoji(0)
-            return
-
-        row_buttons = self.kaomoji_rows[current_row]
-
-        # =============================
-        # Left
-        # =============================
-
+        rows = self._grid.rows
+        row_index = self._grid.row_at(index)
+        row = rows[row_index]
+        column = index - row.start
         if key == Qt.Key.Key_Left:
-            if current_column > 0:
-                button = row_buttons[current_column - 1]
-
-                button.setFocus()
-
-                self.scroll_area.ensureWidgetVisible(button)
-
-            return
-
-        # =============================
-        # Right
-        # =============================
-
-        if key == Qt.Key.Key_Right:
-            if current_column + 1 < len(row_buttons):
-                button = row_buttons[current_column + 1]
-
-                button.setFocus()
-
-                self.scroll_area.ensureWidgetVisible(button)
-
-            return
-
-        # =============================
-        # Up
-        # =============================
-
-        if key == Qt.Key.Key_Up:
-            if current_row == 0:
-                if self.pager.go(self.pager.page - 1):
-                    self.focus_kaomoji(len(self.kaomoji_buttons) - 1)
-                else:
-                    self.focus_section("tags")
-                return
-
-            target_row = self.kaomoji_rows[current_row - 1]
-
-            target_column = min(
-                current_column,
-                len(target_row) - 1,
-            )
-
-            button = target_row[target_column]
-
-            button.setFocus()
-
-            self.scroll_area.ensureWidgetVisible(button)
-
-            return
-
-        # =============================
-        # Down
-        # =============================
-
-        if key == Qt.Key.Key_Down:
-            if current_row + 1 >= len(self.kaomoji_rows):
-                if self.pager.go(self.pager.page + 1):
-                    self.focus_kaomoji(0)
-                return
-
-            target_row = self.kaomoji_rows[current_row + 1]
-
-            target_column = min(
-                current_column,
-                len(target_row) - 1,
-            )
-
-            button = target_row[target_column]
-
-            button.setFocus()
-
-            self.scroll_area.ensureWidgetVisible(button)
+            if column > 0:
+                self.focus_kaomoji(index - 1)
+        elif key == Qt.Key.Key_Right:
+            if column + 1 < len(row.items):
+                self.focus_kaomoji(index + 1)
+        else:
+            target = row_index + (-1 if key == Qt.Key.Key_Up else 1)
+            if target < 0:
+                self.focus_section("tags")
+            elif target < len(rows):
+                next_row = rows[target]
+                self.focus_kaomoji(next_row.start + min(column, len(next_row.items) - 1))
 
     # =============================
     # Enter
@@ -1078,7 +902,7 @@ class KaomojiBrowser(QWidget):
         main_tags: list[str],
         kaomoji: list[Kaomoji],
     ) -> None:
-        self.pager.page = 0
+        self.scroll_area.verticalScrollBar().setValue(0)
         self.main_tags = main_tags
         self.kaomoji = kaomoji
         self._searchable_text_by_id = {
@@ -1203,28 +1027,20 @@ class KaomojiBrowser(QWidget):
         if self.refresh_timer.isActive():
             self.apply_filters()
         if tag is None:
-            self.pager.go(0)
             scrollbar.setValue(scrollbar.minimum())
             return
 
-        position = self._tag_positions.get(tag)
-        if position is None:
+        index = self._tag_positions.get(tag)
+        if index is None:
             return
-        offset, item_id = position
-        self.pager.go(offset // self.pager.page_size)
+        button = self._button_at(index)
         label = self.main_tag_section_labels.get(tag)
         if label is not None:
             scrollbar.setValue(label.y())
         else:
-            # A secondary tag and a search result have no section heading.
-            button = self.kaomoji_button_cache.get((item_id, False))
-            if button is not None:
-                scrollbar.setValue(button.y())
-                self.scroll_area.ensureWidgetVisible(button)
-
-    def _show_page(self) -> None:
-        self.apply_filters()
-        self.scroll_area.verticalScrollBar().setValue(0)
+            # Secondary tags and search results have no section heading.
+            scrollbar.setValue(button.y())
+            self.scroll_area.ensureWidgetVisible(button, 0, 0)
 
     # =============================
     # Filters
@@ -1234,276 +1050,209 @@ class KaomojiBrowser(QWidget):
         self,
         _text: str,
     ) -> None:
-        self.pager.page = 0
+        self.scroll_area.verticalScrollBar().setValue(0)
         self.request_refresh()
 
     def request_refresh(self) -> None:
         self.refresh_timer.start(KAOMOJI_REFRESH_DELAY_MS)
 
-    def _toggled_item_offset(
-        self, sections: list[tuple[str, str | None, list[Kaomoji]]],
-    ) -> int | None:
-        button = QApplication.focusWidget()
-        if not isinstance(button, KaomojiButton) or button not in self.kaomoji_buttons:
-            return None
-
-        item = button.item
-        was_in_favorites = self.kaomoji_button_cache.get((id(item), True)) is button
-        if self._button_favorite_state.get((id(item), was_in_favorites)) == item.get("favorite", False):
-            return None
-
-        # A favorite adds a second button before the regular entries. Follow
-        # the original item even if that moves it across a page boundary.
-        offset = 0
-        for kind, _, entries in sections:
-            if kind != "favorites":
-                for index, entry in enumerate(entries, offset):
-                    if entry is item:
-                        return index
-            offset += len(entries)
-        return None
-
-    def apply_filters(
-        self,
-    ) -> None:
+    def apply_filters(self) -> None:
         self.refresh_timer.stop()
         search_text = self.search_input.text().strip().lower()
-
-        filtered_kaomoji = (
-            [
-                item
-                for item in self.kaomoji
+        if search_text:
+            matches = [
+                item for item in self.kaomoji
                 if search_text in self._searchable_text_by_id[id(item)]
             ]
-            if search_text
-            else self.kaomoji
-        )
-
-        sections: list[
-            tuple[
-                str,
-                str | None,
-                list[Kaomoji],
-            ]
-        ]
-        
-        if search_text:
-            sections = [
-                (
-                    "search_results",
-                    None,
-                    filtered_kaomoji,
-                )
-            ]
+            sections: list[Section] = [("search_results", None, matches)]
         else:
-            sections = self.group_kaomoji(filtered_kaomoji)
+            sections = self.group_kaomoji(self.kaomoji)
 
-        focus_offset = self._toggled_item_offset(sections)
-        if focus_offset is not None:
-            self.pager.page = focus_offset // self.pager.page_size
-        total = sum(len(items) for _, _, items in sections)
-        start, stop = self.pager.bounds(total)
-        page = []
+        # Keep the slot in Favorites, but follow the item in the regular list.
+        focused = QApplication.focusWidget()
+        follow = None
+        favorite_slot = None
+        if isinstance(focused, KaomojiButton) and focused in self.kaomoji_buttons:
+            item = focused.item
+            if self.kaomoji_button_cache.get((id(item), True)) is focused:
+                if not item.get("favorite", False):
+                    favorite_slot = self._focused_index()
+            elif self._button_favorite_state[(id(item), False)] != item.get("favorite", False):
+                follow = item
+
+        focus_offset = None
+        favorite_count = 0
         self._tag_positions.clear()
         main_tags = set(self.main_tags)
         offset = 0
         for kind, tag, items in sections:
-            if kind != "favorites":
+            if kind == "favorites":
+                favorite_count = len(items)
+            else:
                 for index, item in enumerate(items, offset):
+                    if item is follow:
+                        focus_offset = index
                     for item_tag in item["tags"]:
                         if item_tag in main_tags:
-                            self._tag_positions.setdefault(item_tag, (index, id(item)))
-                if tag is not None and tag in main_tags and items:
-                    self._tag_positions[tag] = (offset, id(items[0]))
-            if offset < stop and offset + len(items) > start:
-                page.append((kind, tag, items[max(0, start - offset):stop - offset]))
+                            self._tag_positions.setdefault(item_tag, index)
+                if tag in main_tags and items:
+                    self._tag_positions[tag] = offset
             offset += len(items)
+
         for tag, button in zip(self.main_tags, self.main_tag_buttons[1:]):
             button.setEnabled(tag in self._tag_positions)
         if self.selected_main_tag not in self._tag_positions and self.all_button is not None:
             self.selected_main_tag = None
             self.all_button.setChecked(True)
-        self.fill_kaomoji_grid(page)
-        if focus_offset is not None:
-            self.focus_kaomoji(focus_offset - start)
+        self.fill_kaomoji_grid(sections)
+        if favorite_slot is not None and self._grid.count:
+            # Favorites come first. If empty, select the first regular button.
+            target = min(favorite_slot, max(0, favorite_count - 1))
+            button = self._button_at(target)
+            button.setFocus()
+            self.scroll_area.ensureWidgetVisible(button, 0, 0)
+        elif focus_offset is not None:
+            self.focus_kaomoji(focus_offset)
 
-    # =============================
-    # Grid
-    # =============================
+    def fill_kaomoji_grid(self, sections: list[Section]) -> None:
+        self._sections = sections
+        self._grid = BrowserGrid(sections, self.grid_columns, self.fontMetrics().height())
+        self._rendered = range(0)
+        self._render_viewport(force=True)
 
-    def fill_kaomoji_grid(
-        self,
-        sections: list[
-            tuple[
-                str,
-                str | None,
-                list[Kaomoji],
-            ]
-        ],
-    ) -> None:
-        scrollbar = self.scroll_area.verticalScrollBar()
+    def _button_at(self, index: int) -> KaomojiButton:
+        row = self._grid.row_at(index)
+        if row not in self._rendered:
+            self.scroll_area.verticalScrollBar().setValue(self._grid.rows[row].top)
+        first = self._grid.rows[self._rendered.start].start
+        return self.kaomoji_buttons[index - first]
 
-        scroll_value = scrollbar.value()
+    def _render_viewport(self, *, force: bool = False) -> None:
+        if self._rendering:
+            return
+        rows = self._grid.rows
+        virtual = self._grid.count > BUTTON_CACHE_LIMIT
+        margins = self._grid_margins
+        top = margins.top()
+        total_height = self._grid.height + top + margins.bottom()
+        if virtual:
+            height = self.scroll_area.viewport().height()
+            y = self.scroll_area.verticalScrollBar().value()
+            y = min(y, max(0, total_height - height))
+            visible = self._grid.visible_rows(y - top, height)
+        else:
+            visible = range(len(rows))
+        if not force and visible == self._rendered:
+            return
 
-        # =============================
-        # Visible items
-        # =============================
+        self._rendering = True
+        try:
+            self._rendered = visible
+            self.grid_widget.setMinimumHeight(total_height if virtual else 0)
+            if virtual:
+                # Qt defers scrollbar updates for hidden browsers and during layout.
+                self.scroll_area.verticalScrollBar().setMaximum(
+                    max(0, total_height - self.scroll_area.viewport().height())
+                )
+                first = rows[visible.start]
+                top += first.top
+                if first.heading:
+                    top -= self.fontMetrics().height() + GRID_SPACING
+            self.kaomoji_grid.setContentsMargins(margins.left(), top, margins.right(), margins.bottom())
+            self._render_rows(virtual)
+        finally:
+            self._rendering = False
 
-        # Each favorite has its own button as well as its regular button.
+    def _render_rows(self, virtual: bool) -> None:
+        rows = self._grid.rows[self._rendered.start:self._rendered.stop]
         visible_keys = {
-            (id(kaomoji), section_type == "favorites")
-            for section_type, _tag, items in sections
-            for kaomoji in items
+            (id(item), row.kind == "favorites") for row in rows for item in row.items
         }
-        active_keys = {(id(kaomoji), False) for kaomoji in self.kaomoji}
-        active_keys.update(
-            (id(kaomoji), True)
-            for kaomoji in self.kaomoji
-            if kaomoji.get("favorite", False)
-        )
-
-        # =============================
-        # Remove previous sections
-        # =============================
-
-        for (
-            label,
-            buttons,
-        ) in self.kaomoji_sections:
-            self.kaomoji_grid.removeWidget(label)
-
+        # Hiding a focused button makes Qt focus its neighbour and scroll back.
+        focused = QApplication.focusWidget()
+        if isinstance(focused, KaomojiButton) and focused in self.kaomoji_buttons:
+            item_id = id(focused.item)
+            favorite = self.kaomoji_button_cache.get((item_id, True)) is focused
+            if (item_id, favorite) not in visible_keys:
+                focused.clearFocus()
+        grid = self.kaomoji_grid
+        while grid.count():
+            grid.takeAt(grid.count() - 1)
+        for label, _ in self.kaomoji_sections:
             label.hide()
             label.deleteLater()
+        self.kaomoji_sections.clear()
+        self.main_tag_section_labels.clear()
+        self.kaomoji_rows.clear()
+        self.kaomoji_buttons.clear()
 
-            for button in buttons:
-                self.kaomoji_grid.removeWidget(button)
-
-        self.kaomoji_sections = []
-        self.kaomoji_rows = []
-        self.main_tag_section_labels = {}
-
-        # =============================
-        # Remove deleted kaomoji
-        # =============================
-
-        if len(active_keys) > self.pager.page_size:
-            active_keys = visible_keys
+        # Keep small collections cached while filtering. Never retain all the
+        # widgets from a long scroll through a large library.
+        active = visible_keys
+        if len(self.kaomoji) <= BUTTON_CACHE_LIMIT and not virtual:
+            active = {(id(item), False) for item in self.kaomoji}
+            active.update((id(item), True) for item in self.kaomoji if item.get("favorite"))
         for key in list(self.kaomoji_button_cache):
-            if key in active_keys:
-                continue
-
-            button = self.kaomoji_button_cache.pop(key)
-            self._button_favorite_state.pop(key, None)
-
-            button.hide()
-            button.deleteLater()
-
-        # =============================
-        # Hide filtered kaomoji
-        # =============================
-
-        for (
-            key,
-            button,
-        ) in self.kaomoji_button_cache.items():
             if key not in visible_keys:
-                button.hide()
+                self.kaomoji_button_cache[key].hide()
+            if key not in active:
+                self.kaomoji_button_cache.pop(key).deleteLater()
+                del self._button_favorite_state[key]
 
-        visible_buttons: list[KaomojiButton] = []
+        layout_row = 0
+        for row in rows:
+            if row.heading or not self.kaomoji_sections:
+                label = QLabel(self.grid_widget)
+                label.setTextFormat(Qt.TextFormat.PlainText)
+                if row.heading:
+                    label.setText(self.get_kaomoji_section_title(row.kind, row.tag))
+                    if row.kind == "tag" and row.tag is not None:
+                        self.main_tag_section_labels[row.tag] = label
+                    label.setFixedHeight(self.fontMetrics().height())
+                    grid.addWidget(label, layout_row, 0, 1, self.grid_columns)
+                    label.show()
+                    layout_row += 1
+                else:
+                    label.hide()
+                self.kaomoji_sections.append((label, []))
 
-        # =============================
-        # Build sections
-        # =============================
+            buttons = []
+            for column, item in enumerate(row.items):
+                button = self._button_for(item, row.kind == "favorites")
+                button.setMaximumHeight(KAOMOJI_BUTTON_MIN_HEIGHT if virtual else self.grid_widget.maximumHeight())
+                grid.addWidget(button, layout_row, column)
+                button.show()
+                buttons.append(button)
+            self.kaomoji_rows.append(buttons)
+            self.kaomoji_sections[-1][1].extend(buttons)
+            self.kaomoji_buttons.extend(buttons)
+            layout_row += 1
 
-        for (
-            section_type,
-            tag,
-            items,
-        ) in sections:
-            label = QLabel(
-                self.get_kaomoji_section_title(
-                    section_type,
-                    tag,
-                ),
-                self.grid_widget,
-            )
+        grid.invalidate()
+        grid.activate()
+        self.grid_widget.updateGeometry()
 
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            if section_type == "search_results":
-                label.hide()
+    def _button_for(self, item: Kaomoji, in_favorites: bool) -> KaomojiButton:
+        key = (id(item), in_favorites)
+        button = self.kaomoji_button_cache.get(key)
+        if button is None:
+            button = KaomojiButton(item, self.grid_widget)
+            button.setToolTipDuration(TOOLTIP_DURATION)
+            button.clicked.connect(lambda checked=False: self.copy_requested.emit(item))
+            button.right_clicked.connect(lambda: self.favorite_toggle_requested.emit(item))
+            self.kaomoji_button_cache[key] = button
 
-            if section_type == "tag" and tag in self.main_tags:
-                assert tag is not None
-                self.main_tag_section_labels[tag] = label
+        caption = item["text"].replace("&", "&&")
+        changed = button.text() != caption
+        if changed:
+            button.setText(caption)
+            button.setToolTip("<pre>" + escape(item["text"]) + "</pre>")
 
-            section_buttons: list[KaomojiButton] = []
-
-            for kaomoji in items:
-                key = (id(kaomoji), section_type == "favorites")
-
-                button = self.kaomoji_button_cache.get(key)
-                new_button = button is None
-
-                caption = kaomoji["text"].replace("&", "&&")
-                if button is None:
-                    button = KaomojiButton(kaomoji, self.grid_widget)
-
-                    button.setToolTipDuration(TOOLTIP_DURATION)
-
-                    button.clicked.connect(
-                        lambda checked=False, item=kaomoji: self.copy_requested.emit(
-                            item
-                        )
-                    )
-
-                    button.right_clicked.connect(
-                        lambda item=kaomoji: self.favorite_toggle_requested.emit(item)
-                    )
-
-                    self.kaomoji_button_cache[key] = button
-
-                text_changed = button.text() != caption
-
-                if text_changed:
-                    button.setText(caption)
-
-                if new_button or text_changed:
-                    button.setToolTip("<pre>" + escape(kaomoji["text"]) + "</pre>")
-
-                favorite = kaomoji.get("favorite", False)
-
-                if (
-                    new_button
-                    or text_changed
-                    or self._button_favorite_state.get(key) != favorite
-                ):
-                    style_kaomoji_button(button, favorite)
-                    self._button_favorite_state[key] = favorite
-
-                if button.isHidden():
-                    button.show()
-
-                section_buttons.append(button)
-
-                visible_buttons.append(button)
-
-            self.kaomoji_sections.append(
-                (
-                    label,
-                    section_buttons,
-                )
-            )
-
-        self.kaomoji_buttons = visible_buttons
-
-        self.relayout_kaomoji_sections()
-
-        scrollbar.setValue(
-            min(
-                scroll_value,
-                scrollbar.maximum(),
-            )
-        )
+        favorite = item.get("favorite", False)
+        if changed or self._button_favorite_state.get(key) != favorite:
+            style_kaomoji_button(button, favorite)
+            self._button_favorite_state[key] = favorite
+        return button
 
     # kaomoji display
 

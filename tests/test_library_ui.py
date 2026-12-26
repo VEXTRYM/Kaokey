@@ -20,6 +20,7 @@ from kaokey.ui.tabs.constructor_tab import ConstructorTab
 from kaokey.ui.tabs.edit_tab import EditTab
 from kaokey.ui.tray import TrayController
 from kaokey.ui.widgets.kaomoji_browser import KaomojiBrowser
+from kaokey.ui.widgets.page_bar import PageBar
 
 
 @pytest.fixture
@@ -110,25 +111,21 @@ def test_shift_enter_toggles_only_focused_kaomoji_without_copying(window, qapp, 
 
 
 @pytest.mark.parametrize("popup", [False, True])
-@pytest.mark.parametrize("from_favorites", [False, True])
-def test_shift_enter_follows_same_item_across_page_boundary(window, qapp, popup, from_favorites):
+def test_shift_enter_follows_regular_item_in_continuous_list(window, qapp, popup):
     browser = window.popup_window.browser if popup else window.kaomoji_tab
-    browser.pager.page_size = 4
-    first, second, last = items = [
-        {"name": "", "text": text, "tags": []} for text in ("One", "Two", "Last")
-    ]
+    items = [{"name": "", "text": str(i), "tags": []} for i in range(360)]
+    first, last = items[0], items[-1]
     window.state.kaomoji[:] = items
     window.state.toggle_favorite(first)
-    if from_favorites:
-        window.state.toggle_favorite(second)
-        window.state.toggle_favorite(last)
     window.library_coordinator.refresh_kaomoji_views()
     window.show()
     if popup:
         window.popup_window.show_popup()
     qapp.processEvents()
-    browser.focus_kaomoji(2 if from_favorites else 3)
-    for expected in [not from_favorites, from_favorites]:
+    assert browser.findChild(PageBar) is None
+    assert len(browser.kaomoji_buttons) == len(items) + 1
+    browser.focus_kaomoji(len(items))
+    for expected in [True, False]:
         button = qapp.focusWidget()
         assert button.item is last
         QTest.keyClick(button, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
@@ -136,13 +133,53 @@ def test_shift_enter_follows_same_item_across_page_boundary(window, qapp, popup,
         qapp.processEvents()
         assert qapp.focusWidget().item is last
         assert last["favorite"] is expected
-        assert first["favorite"] and bool(second.get("favorite")) == from_favorites
+        assert first["favorite"]
+
+
+@pytest.mark.parametrize("popup", [False, True])
+@pytest.mark.parametrize("mouse", [False, True])
+@pytest.mark.parametrize("remove_last", [False, True])
+def test_removing_favorite_keeps_scrolled_slot(window, qapp, popup, mouse, remove_last):
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
+    items = window.state.kaomoji
+    items[:] = [{"name": "", "text": str(i), "tags": []} for i in range(1200)]
+    window.library_coordinator.refresh_kaomoji_views()
+    window.show()
+    if popup:
+        window.popup_window.show_popup()
+    QTest.qWait(50)
+    # Leave only one button on the last row, which disappears on removal.
+    last = browser.grid_columns * 15
+    favorites = items[-(last + 1):]
+    for item in favorites:
+        window.state.toggle_favorite(item)
+    browser.apply_filters()
+    slot = last if remove_last else last - 5
+    browser.focus_kaomoji(slot)
+    button = qapp.focusWidget()
+    assert button.item is favorites[slot]
+    scroll = browser.scroll_area.verticalScrollBar()
+    scroll.setValue(button.y() - 3)
+    position = scroll.value()
+    assert position > 0
+    if mouse:
+        QTest.mouseClick(button, Qt.MouseButton.RightButton)
+    else:
+        QTest.keyClick(button, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    browser.apply_filters()
+    qapp.processEvents()
+    assert not favorites[slot]["favorite"]
+    selected = qapp.focusWidget()
+    assert selected.item is favorites[slot - 1 if remove_last else slot + 1]
+    height = browser.scroll_area.viewport().height()
+    assert 0 <= selected.y() - scroll.value() <= height - selected.height()
+    if not remove_last:
+        assert scroll.value() == position
 
 
 @pytest.mark.parametrize("popup", [False, True])
 def test_home_end_follow_full_list_and_search_results(window, qapp, popup):
     browser = window.popup_window.browser if popup else window.kaomoji_tab
-    browser.pager.page_size = 3
     items = window.state.kaomoji
     items[:] = [{"name": "", "text": str(i), "tags": ["match"] if i % 2 else []} for i in range(10)]
     window.state.toggle_favorite(items[2])
@@ -154,10 +191,8 @@ def test_home_end_follow_full_list_and_search_results(window, qapp, popup):
     search = browser.search_input
     search.setFocus()
     QTest.keyClick(search, Qt.Key.Key_End)
-    assert browser.pager.page == browser.pager.pages - 1
     assert qapp.focusWidget().item is items[8]
     QTest.keyClick(qapp.focusWidget(), Qt.Key.Key_Home)
-    assert browser.pager.page == 0
     assert qapp.focusWidget().item is items[2]
 
     search.setFocus()
@@ -177,24 +212,32 @@ def test_home_end_follow_full_list_and_search_results(window, qapp, popup):
     assert qapp.focusWidget().item is items[8]
 
 
-def test_shift_enter_in_favorites_returns_focus_to_regular_button(window, qapp):
-    browser = window.kaomoji_tab
+@pytest.mark.parametrize("popup", [False, True])
+def test_removing_last_favorite_selects_previous_then_first_regular(window, qapp, popup):
+    browser = window.popup_window.browser if popup else window.kaomoji_tab
     item: Kaomoji = {"name": "Two", "text": "(*_*)", "tags": []}
     window.state.kaomoji.append(item)
     window.library_coordinator.refresh_kaomoji_views()
     window.library_coordinator.toggle_favorite(item)
+    window.library_coordinator.toggle_favorite(window.state.kaomoji[0])
     browser.apply_filters()
     window.show()
+    if popup:
+        window.popup_window.show_popup()
     qapp.processEvents()
-    favorite, first, regular = browser.kaomoji_buttons
-    browser.focus_kaomoji(0)
+    previous, favorite, first, regular = browser.kaomoji_buttons
+    browser.focus_kaomoji(1)
     assert favorite.hasFocus()
 
     QTest.keyClick(favorite, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
     browser.apply_filters()
+    assert not window.state.kaomoji[0]["favorite"]
+    assert previous.hasFocus()
+    QTest.keyClick(previous, Qt.Key.Key_Return, Qt.KeyboardModifier.ShiftModifier)
+    browser.apply_filters()
     assert item.get("favorite") is False
     assert browser.kaomoji_buttons == [first, regular]
-    assert regular.hasFocus()
+    assert first.hasFocus()
 
 
 @pytest.mark.parametrize("save", [False, True])
@@ -347,22 +390,37 @@ def test_literal_button_text_and_secondary_tags(qapp):
     browser.deleteLater()
 
 
-def test_large_list_search_and_tag_navigation_cross_pages(qapp):
+def test_large_list_search_and_tag_navigation(qapp):
     items: list[Kaomoji] = [
         {"name": str(i), "text": str(i), "tags": ["first"]} for i in range(800)
     ]
     items[-1]["tags"].append("last")
     browser = KaomojiBrowser(["first", "last"], items)
-    assert len(browser.kaomoji_buttons) == browser.pager.page_size
+    browser.resize(420, 340)
+    browser.show()
+    QTest.qWait(50)
+    assert browser.findChild(PageBar) is None
+    assert [button.item for button in browser.kaomoji_buttons] == items
+    scroll = browser.scroll_area.verticalScrollBar()
+    assert scroll.maximum() > 0
     browser.main_tag_buttons[-1].click()
-    assert browser.pager.page == 2
+    assert scroll.value() == scroll.maximum()
     assert (id(items[-1]), False) in browser.kaomoji_button_cache
-    assert len(browser.kaomoji_button_cache) <= browser.pager.page_size
-    browser.pager.previous.click()
-    assert browser.pager.page == 1
+    assert browser.all_button is not None
+    browser.all_button.click()
+    assert scroll.value() == 0
     browser.search_input.setText("last")
     browser.apply_filters()
-    assert browser.pager.page == 0 and len(browser.kaomoji_buttons) == 1
+    assert len(browser.kaomoji_buttons) == 1
+    browser.close()
+    browser.deleteLater()
+
+
+def test_edit_still_pages_large_lists_and_searches_all_entries(qapp):
+    items: list[Kaomoji] = [
+        {"name": str(i), "text": str(i), "tags": ["first"]} for i in range(800)
+    ]
+    items[-1]["tags"].append("last")
     edit = EditTab([], items)
     assert len(edit._edit_rows) == edit.pager.page_size
     edit.pager.next_button.click()
@@ -374,7 +432,6 @@ def test_large_list_search_and_tag_navigation_cross_pages(qapp):
     edit.edit_kaomoji_requested.connect(selected.append)
     edit._edit_rows[0][0].findChildren(QPushButton)[0].click()
     assert selected[0] is items[-1]
-    browser.deleteLater()
     edit.deleteLater()
 
 
